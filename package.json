@@ -1,7 +1,7 @@
 {
-  "name": "TODO-APP",
+  "name": "fluxstack-live-docs",
   "version": "1.0.0",
-  "description": "TODO-APP - FluxStack application",
+  "description": "FluxStack Live Components - Interactive Documentation",
   "keywords": [
     "framework",
     "full-stack",
@@ -70,6 +70,10 @@
     "vitest": "^3.2.4"
   },
   "dependencies": {
+    "@fluxstack/live": "link:@fluxstack/live",
+    "@fluxstack/live-elysia": "link:@fluxstack/live-elysia",
+    "@fluxstack/live-client": "link:@fluxstack/live-client",
+    "@fluxstack/live-react": "link:@fluxstack/live-react",
     "@elysiajs/eden": "^1.3.2",
     "@elysiajs/swagger": "^1.3.1",
     "@vitejs/plugin-react": "^4.6.0",

@@ -7,6 +7,7 @@ import type { ClockDemo as _Client } from '@client/src/live/ClockDemo'
 
 export class LiveClock extends LiveComponent<typeof LiveClock.defaultState> {
   static componentName = 'LiveClock'
+  static publicActions = ['toggleTicking', 'setTimezone'] as const
   static defaultState = {
     time: '',
     date: '',

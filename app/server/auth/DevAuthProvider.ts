@@ -12,8 +12,8 @@ import type {
   LiveAuthProvider,
   LiveAuthCredentials,
   LiveAuthContext,
-} from '@core/server/live/auth/types'
-import { AuthenticatedContext } from '@core/server/live/auth/LiveAuthContext'
+} from '@core/server/live'
+import { AuthenticatedContext } from '@core/server/live'
 
 interface DevUser {
   id: string

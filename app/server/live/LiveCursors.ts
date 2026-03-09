@@ -14,6 +14,7 @@ interface CursorData {
 
 export class LiveCursors extends LiveComponent<typeof LiveCursors.defaultState> {
   static componentName = 'LiveCursors'
+  static publicActions = ['move'] as const
   static defaultState = {
     cursors: {} as Record<string, CursorData>,
     myId: '' as string,
