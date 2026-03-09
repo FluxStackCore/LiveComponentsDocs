@@ -119,6 +119,7 @@ LLMD/
 │   ├── routes-eden.md
 │   ├── controllers.md
 │   ├── live-components.md
+│   ├── live-cluster.md
 │   └── plugins-external.md
 ├── patterns/
 │   ├── project-structure.md

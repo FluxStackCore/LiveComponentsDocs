@@ -478,5 +478,6 @@ const stats = roomEvents.getStats()
 ## Related
 
 - [Live Components](./live-components.md) - Base component system
+- [Live Cluster](./live-cluster.md) - Horizontal scaling (cross-instance rooms + singletons)
 - [Routes with Eden Treaty](./routes-eden.md) - HTTP API patterns
 - [Type Safety](../patterns/type-safety.md) - TypeScript patterns

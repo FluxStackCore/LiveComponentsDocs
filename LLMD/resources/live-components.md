@@ -755,6 +755,7 @@ export function UploadDemo() {
 - [Live Auth](./live-auth.md) - Authentication for Live Components
 - [Live Logging](./live-logging.md) - Per-component logging control
 - [Live Rooms](./live-rooms.md) - Multi-room real-time communication
+- [Live Cluster](./live-cluster.md) - Horizontal scaling with Redis
 - [Live Upload](./live-upload.md) - Chunked file upload
 - [Project Structure](../patterns/project-structure.md)
 - [Type Safety Patterns](../patterns/type-safety.md)
