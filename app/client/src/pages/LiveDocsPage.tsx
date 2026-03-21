@@ -672,7 +672,7 @@ function Sidebar({ activeId }: { activeId: string }) {
           <h2 className="text-lg font-bold bg-gradient-to-r from-blue-400 via-purple-400 to-pink-400 bg-clip-text text-transparent">
             Live Components
           </h2>
-          <p className="text-xs text-gray-500 mt-1">v0.2.0 — @fluxstack/live</p>
+          <p className="text-xs text-gray-500 mt-1">v{__FLUXSTACK_LIVE_VERSION__} — @fluxstack/live</p>
         </div>
 
         <nav className="space-y-6">
@@ -2414,7 +2414,7 @@ class NatsClusterAdapter implements IClusterAdapter {
 
           {/* ─── Footer ────────────────────────────────────────────── */}
           <footer className="mt-20 pt-10 border-t border-white/10 text-center pb-10">
-            <p className="text-gray-500 text-sm">@fluxstack/live v0.2.0</p>
+            <p className="text-gray-500 text-sm">@fluxstack/live v{__FLUXSTACK_LIVE_VERSION__}</p>
             <p className="text-gray-600 text-xs mt-1">
               Veja demos interativas completas: Counter, Form, Chat, Room Chat, Auth, Upload.
             </p>
