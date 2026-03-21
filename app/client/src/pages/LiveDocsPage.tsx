@@ -175,20 +175,40 @@ function FrameworkTabs({ frameworks }: {
             code={`import { Elysia } from 'elysia'
 import { LiveServer } from '@fluxstack/live'
 import { ElysiaTransport } from '@fluxstack/live-elysia'
+import { join } from 'path'
+
+// Importe APOS a primeira execucao (start() gera este arquivo)
+import { liveComponentClasses } from './live/auto-generated-components'
 
 const app = new Elysia()
 
 const liveServer = new LiveServer({
   transport: new ElysiaTransport(app),
-  componentsPath: './app/server/live',  // Escaneia .ts/.js automaticamente
-  wsPath: '/api/live/ws',               // Endpoint WebSocket (padrao)
-  debug: true,                           // Logs de auto-discovery
+  componentsPath: join(import.meta.dir, 'live'), // Dev: escaneia .ts/.js automaticamente
+  components: liveComponentClasses,               // Prod: garante que o bundler inclua tudo
+  wsPath: '/api/live/ws',
+  debug: true,
 })
 
-// start() descobre e registra componentes automaticamente
+// start() gera auto-generated-components.ts e registra componentes
 await liveServer.start()
 app.listen(3000)`}
           />
+
+          <InfoBox type="warning">
+            <strong>Primeiro run:</strong> Execute o servidor apenas com <Hl>componentsPath</Hl> (sem o import).
+            O <Hl>start()</Hl> gera <Hl>auto-generated-components.ts</Hl> na pasta dos componentes.
+            Depois, adicione o import e <Hl>components: liveComponentClasses</Hl> ao seu codigo.
+          </InfoBox>
+
+          <InfoBox type="info">
+            <strong>Por que preciso dos dois?</strong> Em dev, <Hl>componentsPath</Hl> descobre
+            componentes via <Hl>import()</Hl> dinamico do filesystem. Mas bundlers de producao
+            (como <Hl>bun build</Hl>) compilam tudo em um unico arquivo — imports dinamicos do
+            filesystem sao perdidos e o servidor inicia com <strong>0 componentes</strong>.{' '}
+            O import de <Hl>auto-generated-components.ts</Hl> da ao bundler uma cadeia de
+            imports estaticos para seguir, garantindo que todas as classes entrem no bundle.
+          </InfoBox>
 
           <h3 className="text-sm font-semibold text-blue-300 mt-6 mb-2">Com registro manual</h3>
           <CodeBlock
@@ -202,10 +222,8 @@ const app = new Elysia()
 
 const liveServer = new LiveServer({
   transport: new ElysiaTransport(app),
+  components: [LiveCounter],  // Registro estatico (funciona em prod)
 })
-
-// Registrar componentes explicitamente
-liveServer.registerComponent('LiveCounter', LiveCounter)
 
 await liveServer.start()
 app.listen(3000)`}
@@ -215,6 +233,7 @@ app.listen(3000)`}
             O <Hl>ElysiaTransport</Hl> usa o WebSocket nativo do Bun — sem dependencias extras.
             O <Hl>componentsPath</Hl> escaneia todos os arquivos <Hl>.ts</Hl> / <Hl>.js</Hl> da pasta e registra
             automaticamente qualquer classe que estenda <Hl>LiveComponent</Hl> (detecta via <Hl>static componentName</Hl>).
+            O <Hl>start()</Hl> tambem gera o arquivo <Hl>auto-generated-components.ts</Hl> na pasta dos componentes.
           </InfoBox>
         </div>
       )}
@@ -266,6 +285,10 @@ httpServer.listen(3000)`}
 import http from 'http'
 import { LiveServer } from '@fluxstack/live'
 import { ExpressTransport } from '@fluxstack/live-express'
+import { join } from 'path'
+
+// Gerado automaticamente pelo start() — importe para prod builds
+import { liveComponentClasses } from './components/auto-generated-components'
 
 const app = express()
 const httpServer = http.createServer(app)
@@ -277,7 +300,8 @@ const transport = new ExpressTransport(app, httpServer, {
 
 const liveServer = new LiveServer({
   transport,
-  componentsPath: './components',    // Auto-discovery
+  componentsPath: join(import.meta.dir, 'components'), // Dev: auto-discovery
+  components: liveComponentClasses,                     // Prod: static bundle
 })
 await liveServer.start()
 
@@ -343,6 +367,10 @@ await app.listen({ port: 3000 })`}
 import websocket from '@fastify/websocket'
 import { LiveServer } from '@fluxstack/live'
 import { FastifyTransport } from '@fluxstack/live-fastify'
+import { join } from 'path'
+
+// Gerado automaticamente pelo start() — importe para prod builds
+import { liveComponentClasses } from './components/auto-generated-components'
 
 const app = Fastify()
 await app.register(websocket)
@@ -354,7 +382,8 @@ const transport = new FastifyTransport(app, {
 
 const liveServer = new LiveServer({
   transport,
-  componentsPath: './components',
+  componentsPath: join(import.meta.dir, 'components'), // Dev: auto-discovery
+  components: liveComponentClasses,                     // Prod: static bundle
 })
 await liveServer.start()
 
@@ -2023,13 +2052,16 @@ import Redis from 'ioredis'
 import { LiveServer } from '@fluxstack/live'
 import { ElysiaTransport } from '@fluxstack/live-elysia'
 import { RedisClusterAdapter } from '@fluxstack/live-redis'
+import { join } from 'path'
+import { liveComponentClasses } from './components/auto-generated-components'
 
 const app = new Elysia()
 const redis = new Redis(process.env.REDIS_URL)
 
 const server = new LiveServer({
   transport: new ElysiaTransport(app),
-  componentsPath: './src/components',
+  componentsPath: join(import.meta.dir, 'components'),
+  components: liveComponentClasses,
   cluster: new RedisClusterAdapter({ redis }),
 })
 
@@ -2044,12 +2076,15 @@ app.listen(3000)`}
 import { LiveServer } from '@fluxstack/live'
 import { ElysiaTransport } from '@fluxstack/live-elysia'
 import { RedisClusterAdapter, RedisRoomAdapter } from '@fluxstack/live-redis'
+import { join } from 'path'
+import { liveComponentClasses } from './components/auto-generated-components'
 
 const redis = new Redis(process.env.REDIS_URL)
 
 const server = new LiveServer({
   transport: new ElysiaTransport(app),
-  componentsPath: './src/components',
+  componentsPath: join(import.meta.dir, 'components'),
+  components: liveComponentClasses,
   roomPubSub: new RedisRoomAdapter({ redis }),    // Room events cross-instance
   cluster: new RedisClusterAdapter({ redis }),     // Singleton coordination
 })`}
@@ -2253,7 +2288,8 @@ class NatsClusterAdapter implements IClusterAdapter {
               title="Usando o custom adapter"
               code={`const server = new LiveServer({
   transport: new ElysiaTransport(app),
-  componentsPath: './src/components',
+  componentsPath: join(import.meta.dir, 'components'),
+  components: liveComponentClasses,
   cluster: new NatsClusterAdapter(),
 })`}
             />
@@ -2325,6 +2361,39 @@ class NatsClusterAdapter implements IClusterAdapter {
                     ['this.$room(id).on()', 'Escutar eventos de outros'],
                     ['this.$rooms', 'Lista de salas do componente'],
                     ['this.destroy()', 'Cleanup ao desconectar'],
+                  ].map(([p, d]) => (
+                    <tr key={p} className="border-b border-white/10 last:border-0">
+                      <td className="px-4 py-2.5 font-mono text-purple-300 text-xs">{p}</td>
+                      <td className="px-4 py-2.5 text-xs">{d}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <h3 className="text-lg font-semibold text-white mt-8 mb-3">LiveServer Options</h3>
+            <div className="bg-white/5 border border-white/10 rounded-xl overflow-hidden">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-white/10">
+                    <th className="text-left px-4 py-3 text-gray-400 font-medium">Opcao</th>
+                    <th className="text-left px-4 py-3 text-gray-400 font-medium">Descricao</th>
+                  </tr>
+                </thead>
+                <tbody className="text-gray-300">
+                  {[
+                    ['transport', 'Transport adapter (Elysia, Express ou Fastify) — obrigatorio'],
+                    ['componentsPath', 'Pasta para auto-discovery (gera auto-generated-components.ts)'],
+                    ['components', 'Array de classes LiveComponent para registro estatico (prod builds)'],
+                    ['wsPath', 'Endpoint WebSocket (padrao: /api/live/ws)'],
+                    ['httpPrefix', 'Prefixo das rotas HTTP de monitoramento'],
+                    ['debug', 'Ativa logs detalhados de discovery e mensagens'],
+                    ['rooms', 'Array de classes LiveRoom para registrar'],
+                    ['cluster', 'IClusterAdapter para scaling horizontal (singletons)'],
+                    ['roomPubSub', 'IRoomPubSubAdapter para rooms cross-instance'],
+                    ['allowedOrigins', 'Lista de origens permitidas (CSRF)'],
+                    ['rateLimitMaxTokens', 'Tokens maximos do rate limiter (padrao: 100)'],
+                    ['rateLimitRefillRate', 'Tokens recarregados por segundo (padrao: 10)'],
                   ].map(([p, d]) => (
                     <tr key={p} className="border-b border-white/10 last:border-0">
                       <td className="px-4 py-2.5 font-mono text-purple-300 text-xs">{p}</td>
