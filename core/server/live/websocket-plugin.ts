@@ -4,7 +4,7 @@ import { LiveServer } from '@fluxstack/live'
 import type { LiveAuthProvider } from '@fluxstack/live'
 import { ElysiaTransport } from '@fluxstack/live-elysia'
 import type { Plugin, PluginContext } from '@core/plugins/types'
-import { registerAllComponents } from './auto-generated-components'
+import { liveComponentClasses } from './auto-generated-components'
 import path from 'path'
 
 // Expose the LiveServer instance so other parts of FluxStack can access it
@@ -31,10 +31,8 @@ export const liveComponentsPlugin: Plugin = {
       componentsPath,
       wsPath: '/api/live/ws',
       httpPrefix: '/api/live',
+      components: liveComponentClasses,
     })
-
-    // Register auto-generated components now that liveServer exists
-    registerAllComponents()
 
     // Replay any auth providers that were registered before setup()
     for (const provider of pendingAuthProviders) {
