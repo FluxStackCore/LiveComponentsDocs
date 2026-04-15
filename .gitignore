@@ -108,10 +108,6 @@ Thumbs.db
 uploads/
 public/uploads/
 .fluxstack/
-logs/
 
 # Bun
 bun.lockb
-
-# Claude Code
-.claude/

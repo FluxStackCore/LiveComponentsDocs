@@ -1,11 +1,14 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import mermaid from 'mermaid'
 import { Live } from '@/core/client'
+import { DocsSidebar, useActiveSection, allSectionIds } from '../components/docs/DocsSidebar'
 import { LiveCounter } from '@server/live/LiveCounter'
 import { LiveLocalCounter } from '@server/live/LiveLocalCounter'
 import { LiveForm } from '@server/live/LiveForm'
 import { CursorsDemo } from '../live/CursorsDemo'
 import { ClockDemo } from '../live/ClockDemo'
+import { useLocale } from '../i18n'
+import { getCharts } from '../i18n/translations/charts'
 
 // ─── Mermaid Init ───────────────────────────────────────────────────────────────
 
@@ -72,6 +75,7 @@ function MermaidDiagram({ chart, className = '' }: { chart: string; className?: 
 
 function CodeBlock({ code, language = 'typescript', title, className = 'my-4' }: { code: string; language?: string; title?: string; className?: string }) {
   const [copied, setCopied] = useState(false)
+  const { t } = useLocale()
   const handleCopy = () => {
     navigator.clipboard.writeText(code)
     setCopied(true)
@@ -92,7 +96,7 @@ function CodeBlock({ code, language = 'typescript', title, className = 'my-4' }:
         onClick={handleCopy}
         className="absolute top-2 right-2 px-2 py-1 text-xs bg-white/10 hover:bg-white/20 text-gray-400 rounded transition-all opacity-0 group-hover:opacity-100"
       >
-        {copied ? 'Copiado!' : 'Copiar'}
+        {copied ? t('common.copied') : t('common.copy')}
       </button>
     </div>
   )
@@ -129,6 +133,7 @@ function FrameworkTabs({ frameworks }: {
   frameworks: readonly { id: FrameworkId; label: string; subtitle: string; color: string }[]
 }) {
   const [active, setActive] = useState<FrameworkId>('elysia')
+  const { t } = useLocale()
 
   const colorMap: Record<string, { active: string; inactive: string }> = {
     violet: { active: 'bg-violet-500/20 border-violet-500/50 text-violet-200', inactive: 'hover:border-violet-500/30' },
@@ -164,14 +169,14 @@ function FrameworkTabs({ frameworks }: {
       {active === 'elysia' && (
         <div>
           <CodeBlock
-            title="Instalacao"
+            title={t('codeTitle.installation')}
             language="bash"
             code={`bun add @fluxstack/live @fluxstack/live-elysia`}
           />
 
-          <h3 className="text-sm font-semibold text-purple-300 mt-6 mb-2">Com auto-discovery (recomendado)</h3>
+          <h3 className="text-sm font-semibold text-purple-300 mt-6 mb-2">{t('frameworkSetup.elysia.autoDiscovery')}</h3>
           <CodeBlock
-            title="server.ts — Auto-discovery"
+            title={t('codeTitle.autoDiscovery')}
             code={`import { Elysia } from 'elysia'
 import { LiveServer } from '@fluxstack/live'
 import { ElysiaTransport } from '@fluxstack/live-elysia'
@@ -196,23 +201,16 @@ app.listen(3000)`}
           />
 
           <InfoBox type="warning">
-            <strong>Primeiro run:</strong> Execute o servidor apenas com <Hl>componentsPath</Hl> (sem o import).
-            O <Hl>start()</Hl> gera <Hl>auto-generated-components.ts</Hl> na pasta dos componentes.
-            Depois, adicione o import e <Hl>components: liveComponentClasses</Hl> ao seu codigo.
+            {t('frameworkSetup.elysia.firstRunWarning')}
           </InfoBox>
 
           <InfoBox type="info">
-            <strong>Por que preciso dos dois?</strong> Em dev, <Hl>componentsPath</Hl> descobre
-            componentes via <Hl>import()</Hl> dinamico do filesystem. Mas bundlers de producao
-            (como <Hl>bun build</Hl>) compilam tudo em um unico arquivo — imports dinamicos do
-            filesystem sao perdidos e o servidor inicia com <strong>0 componentes</strong>.{' '}
-            O import de <Hl>auto-generated-components.ts</Hl> da ao bundler uma cadeia de
-            imports estaticos para seguir, garantindo que todas as classes entrem no bundle.
+            {t('frameworkSetup.elysia.whyBothInfo')}
           </InfoBox>
 
-          <h3 className="text-sm font-semibold text-blue-300 mt-6 mb-2">Com registro manual</h3>
+          <h3 className="text-sm font-semibold text-blue-300 mt-6 mb-2">{t('frameworkSetup.elysia.manualRegister')}</h3>
           <CodeBlock
-            title="server.ts — Registro manual"
+            title={t('codeTitle.manualRegister')}
             code={`import { Elysia } from 'elysia'
 import { LiveServer } from '@fluxstack/live'
 import { ElysiaTransport } from '@fluxstack/live-elysia'
@@ -230,10 +228,7 @@ app.listen(3000)`}
           />
 
           <InfoBox type="tip">
-            O <Hl>ElysiaTransport</Hl> usa o WebSocket nativo do Bun — sem dependencias extras.
-            O <Hl>componentsPath</Hl> escaneia todos os arquivos <Hl>.ts</Hl> / <Hl>.js</Hl> da pasta e registra
-            automaticamente qualquer classe que estenda <Hl>LiveComponent</Hl> (detecta via <Hl>static componentName</Hl>).
-            O <Hl>start()</Hl> tambem gera o arquivo <Hl>auto-generated-components.ts</Hl> na pasta dos componentes.
+            {t('frameworkSetup.elysia.elysiaTransportTip')}
           </InfoBox>
         </div>
       )}
@@ -241,14 +236,14 @@ app.listen(3000)`}
       {active === 'express' && (
         <div>
           <CodeBlock
-            title="Instalacao"
+            title={t('codeTitle.installation')}
             language="bash"
             code={`npm install @fluxstack/live @fluxstack/live-express express ws`}
           />
 
-          <h3 className="text-sm font-semibold text-purple-300 mt-6 mb-2">Opcao 1: Middleware (mais simples)</h3>
+          <h3 className="text-sm font-semibold text-purple-300 mt-6 mb-2">{t('frameworkSetup.express.option1')}</h3>
           <CodeBlock
-            title="server.ts — Middleware"
+            title={t('codeTitle.middleware')}
             code={`import express from 'express'
 import { live } from '@fluxstack/live-express'
 
@@ -260,9 +255,9 @@ app.use(live({ componentsPath: './components' }))
 app.listen(3000)`}
           />
 
-          <h3 className="text-sm font-semibold text-blue-300 mt-6 mb-2">Opcao 2: Factory Function</h3>
+          <h3 className="text-sm font-semibold text-blue-300 mt-6 mb-2">{t('frameworkSetup.express.option2')}</h3>
           <CodeBlock
-            title="server.ts — Factory"
+            title={t('codeTitle.factory')}
             code={`import express from 'express'
 import { expressLive } from '@fluxstack/live-express'
 
@@ -278,9 +273,9 @@ const { httpServer, liveServer } = await expressLive(app, {
 httpServer.listen(3000)`}
           />
 
-          <h3 className="text-sm font-semibold text-emerald-300 mt-6 mb-2">Opcao 3: Manual (controle total)</h3>
+          <h3 className="text-sm font-semibold text-emerald-300 mt-6 mb-2">{t('frameworkSetup.express.option3')}</h3>
           <CodeBlock
-            title="server.ts — Manual"
+            title={t('codeTitle.manual')}
             code={`import express from 'express'
 import http from 'http'
 import { LiveServer } from '@fluxstack/live'
@@ -309,8 +304,7 @@ httpServer.listen(3000)`}
           />
 
           <InfoBox type="info">
-            Express usa o package <Hl>ws</Hl> para WebSocket (requer Node.js).
-            O <Hl>httpServer</Hl> (http.createServer) e necessario para fazer upgrade do protocolo HTTP → WS.
+            {t('frameworkSetup.express.wsInfo')}
           </InfoBox>
         </div>
       )}
@@ -318,14 +312,14 @@ httpServer.listen(3000)`}
       {active === 'fastify' && (
         <div>
           <CodeBlock
-            title="Instalacao"
+            title={t('codeTitle.installation')}
             language="bash"
             code={`npm install @fluxstack/live @fluxstack/live-fastify fastify @fastify/websocket`}
           />
 
-          <h3 className="text-sm font-semibold text-purple-300 mt-6 mb-2">Opcao 1: Plugin (recomendado)</h3>
+          <h3 className="text-sm font-semibold text-purple-300 mt-6 mb-2">{t('frameworkSetup.fastify.option1')}</h3>
           <CodeBlock
-            title="server.ts — Plugin"
+            title={t('codeTitle.plugin')}
             code={`import Fastify from 'fastify'
 import { live } from '@fluxstack/live-fastify'
 
@@ -343,9 +337,9 @@ await app.listen({ port: 3000 })
 // app.liveServer.registerComponent(...)`}
           />
 
-          <h3 className="text-sm font-semibold text-blue-300 mt-6 mb-2">Opcao 2: Factory Function</h3>
+          <h3 className="text-sm font-semibold text-blue-300 mt-6 mb-2">{t('frameworkSetup.fastify.option2')}</h3>
           <CodeBlock
-            title="server.ts — Factory"
+            title={t('codeTitle.factory')}
             code={`import Fastify from 'fastify'
 import { fastifyLive } from '@fluxstack/live-fastify'
 
@@ -360,9 +354,9 @@ const { liveServer } = await fastifyLive(app, {
 await app.listen({ port: 3000 })`}
           />
 
-          <h3 className="text-sm font-semibold text-emerald-300 mt-6 mb-2">Opcao 3: Manual (controle total)</h3>
+          <h3 className="text-sm font-semibold text-emerald-300 mt-6 mb-2">{t('frameworkSetup.fastify.option3')}</h3>
           <CodeBlock
-            title="server.ts — Manual"
+            title={t('codeTitle.manual')}
             code={`import Fastify from 'fastify'
 import websocket from '@fastify/websocket'
 import { LiveServer } from '@fluxstack/live'
@@ -391,8 +385,7 @@ await app.listen({ port: 3000 })`}
           />
 
           <InfoBox type="tip">
-            O plugin <Hl>live()</Hl> registra <Hl>@fastify/websocket</Hl> automaticamente se nao estiver registrado.
-            Acesse o LiveServer via <Hl>app.liveServer</Hl> apos registrar o plugin.
+            {t('frameworkSetup.fastify.pluginTip')}
           </InfoBox>
         </div>
       )}
@@ -400,7 +393,7 @@ await app.listen({ port: 3000 })`}
       {active === 'react' && (
         <div>
           <CodeBlock
-            title="Instalacao"
+            title={t('codeTitle.installation')}
             language="bash"
             code={`npm install @fluxstack/live-react @fluxstack/live-client`}
           />
@@ -429,7 +422,7 @@ export function CounterDemo() {
 }`}
           />
 
-          <h3 className="text-lg font-semibold text-white mt-8 mb-3">Opcoes do <Hl>Live.use()</Hl></h3>
+          <h3 className="text-lg font-semibold text-white mt-8 mb-3">{t('frameworkSetup.react.liveUseOptions')}</h3>
           <CodeBlock
             code={`// Basico — instancia isolada por componente
 const counter = Live.use(LiveCounter)
@@ -447,9 +440,7 @@ const form = Live.use(LiveForm, {
           />
 
           <InfoBox type="info">
-            <Hl>Live.use()</Hl> retorna um objeto reativo: <Hl>$state</Hl> (estado do servidor),
-            <Hl>$connected</Hl> (status WS), <Hl>$loading</Hl> (acao em execucao),
-            e todas as <Hl>publicActions</Hl> como metodos diretos.
+            {t('frameworkSetup.react.liveUseInfo')}
           </InfoBox>
         </div>
       )}
@@ -470,6 +461,7 @@ function CodeOrDemo({ files, demo }: {
   demo: React.ReactNode
 }) {
   const [view, setView] = useState<'demo' | 'code'>('demo')
+  const { t } = useLocale()
   return (
     <div className="my-4">
       <div className="flex items-center gap-1 mb-2">
@@ -483,7 +475,7 @@ function CodeOrDemo({ files, demo }: {
                 : 'bg-white/5 border border-white/10 text-gray-400 hover:text-gray-200 hover:bg-white/10'
             }`}
           >
-            {v === 'demo' ? 'Demo' : 'Codigo'}
+            {v === 'demo' ? t('common.demo') : t('common.code')}
           </button>
         ))}
       </div>
@@ -504,13 +496,14 @@ function InteractiveCounterDemo() {
   const counter = Live.use(LiveLocalCounter, {
     persistState: false
   })
+  const { t } = useLocale()
   return (
     <div className="bg-white/5 backdrop-blur-sm border border-white/10 rounded-xl p-5 my-4">
       <div className="flex items-center justify-between mb-3">
-        <span className="text-sm font-semibold text-gray-300">Demo ao vivo</span>
+        <span className="text-sm font-semibold text-gray-300">{t('common.liveDemo')}</span>
         <span className={`px-2 py-0.5 rounded-full text-xs ${
           counter.$connected ? 'bg-emerald-500/20 text-emerald-300' : 'bg-red-500/20 text-red-300'
-        }`}>{counter.$connected ? 'Conectado' : 'Offline'}</span>
+        }`}>{counter.$connected ? t('common.connected') : t('common.offline')}</span>
       </div>
       <div className="text-center mb-4">
         <div className="text-5xl font-bold bg-gradient-to-r from-blue-400 via-purple-400 to-pink-400 bg-clip-text text-transparent">
@@ -521,12 +514,12 @@ function InteractiveCounterDemo() {
         <button onClick={() => counter.decrement()} disabled={counter.$loading}
           className="w-10 h-10 flex items-center justify-center text-xl bg-red-500/20 hover:bg-red-500/30 border border-red-500/30 text-red-300 rounded-lg transition-all disabled:opacity-50">-</button>
         <button onClick={() => counter.reset()} disabled={counter.$loading}
-          className="px-3 h-10 text-xs bg-gray-500/20 hover:bg-gray-500/30 border border-gray-500/30 text-gray-300 rounded-lg transition-all disabled:opacity-50">Reset</button>
+          className="px-3 h-10 text-xs bg-gray-500/20 hover:bg-gray-500/30 border border-gray-500/30 text-gray-300 rounded-lg transition-all disabled:opacity-50">{t('common.reset')}</button>
         <button onClick={() => counter.increment()} disabled={counter.$loading}
           className="w-10 h-10 flex items-center justify-center text-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/30 text-emerald-300 rounded-lg transition-all disabled:opacity-50">+</button>
       </div>
       <details>
-        <summary className="text-gray-500 text-xs cursor-pointer">Estado do servidor</summary>
+        <summary className="text-gray-500 text-xs cursor-pointer">{t('common.serverState')}</summary>
         <pre className="mt-2 p-2 bg-black/40 rounded-lg text-xs text-green-400 overflow-auto">{JSON.stringify(counter.$state, null, 2)}</pre>
       </details>
     </div>
@@ -536,9 +529,10 @@ function InteractiveCounterDemo() {
 function InteractiveSharedDemo() {
   const a = Live.use(LiveCounter, { room: 'docs-shared', persistState: false })
   const b = Live.use(LiveCounter, { room: 'docs-shared', persistState: false })
+  const { t } = useLocale()
   return (
     <div className="grid grid-cols-2 gap-3 my-4">
-      {[{ label: 'Instancia A', c: a }, { label: 'Instancia B', c: b }].map(({ label, c }) => (
+      {[{ label: t('roomDemo.instanceA'), c: a }, { label: t('roomDemo.instanceB'), c: b }].map(({ label, c }) => (
         <div key={label} className="bg-white/5 border border-white/10 rounded-xl p-4">
           <div className="flex items-center justify-between mb-2">
             <span className="text-xs font-semibold text-gray-400">{label}</span>
@@ -559,44 +553,45 @@ function InteractiveSharedDemo() {
 
 function InteractiveFormDemo() {
   const form = Live.use(LiveForm)
+  const { t } = useLocale()
   if (form.submitted) {
     return (
       <div className="bg-white/5 border border-white/10 rounded-xl p-5 my-4 text-center">
-        <p className="text-white font-semibold mb-1">Enviado!</p>
+        <p className="text-white font-semibold mb-1">{t('common.submitted')}</p>
         <p className="text-gray-400 text-sm">Nome: <span className="text-emerald-300">{form.name}</span> | Email: <span className="text-emerald-300">{form.email}</span></p>
-        <button onClick={() => form.reset()} className="mt-3 px-3 py-1.5 bg-purple-500/20 border border-purple-500/30 text-purple-200 rounded-lg text-xs hover:bg-purple-500/30 transition-all">Resetar</button>
+        <button onClick={() => form.reset()} className="mt-3 px-3 py-1.5 bg-purple-500/20 border border-purple-500/30 text-purple-200 rounded-lg text-xs hover:bg-purple-500/30 transition-all">{t('common.reset')}</button>
       </div>
     )
   }
   return (
     <div className="bg-white/5 border border-white/10 rounded-xl p-5 my-4">
       <div className="flex items-center justify-between mb-3">
-        <span className="text-sm font-semibold text-gray-300">Demo: $field()</span>
+        <span className="text-sm font-semibold text-gray-300">{t('common.demo')}: $field()</span>
         <span className={`px-2 py-0.5 rounded-full text-xs ${form.$connected ? 'bg-emerald-500/20 text-emerald-300' : 'bg-red-500/20 text-red-300'}`}>
-          {form.$connected ? 'Conectado' : 'Offline'}
+          {form.$connected ? t('common.connected') : t('common.offline')}
         </span>
       </div>
       <div className="space-y-2">
         <div>
-          <label className="block text-gray-400 text-xs mb-1">Nome <span className="text-purple-400">(blur)</span></label>
-          <input {...form.$field('name', { syncOn: 'blur' })} placeholder="Seu nome"
+          <label className="block text-gray-400 text-xs mb-1">{t('fieldBinding.nameLabel')} <span className="text-purple-400">{t('fieldBinding.nameSync')}</span></label>
+          <input {...form.$field('name', { syncOn: 'blur' })} placeholder={t('fieldBinding.namePlaceholder')}
             className="w-full px-3 py-2 bg-white/5 border border-white/20 rounded-lg text-white placeholder-gray-500 focus:border-purple-500 focus:outline-none text-sm" />
         </div>
         <div>
-          <label className="block text-gray-400 text-xs mb-1">Email <span className="text-blue-400">(500ms)</span></label>
-          <input {...form.$field('email', { syncOn: 'change', debounce: 500 })} type="email" placeholder="seu@email.com"
+          <label className="block text-gray-400 text-xs mb-1">{t('fieldBinding.emailLabel')} <span className="text-blue-400">{t('fieldBinding.emailSync')}</span></label>
+          <input {...form.$field('email', { syncOn: 'change', debounce: 500 })} type="email" placeholder={t('fieldBinding.emailPlaceholder')}
             className="w-full px-3 py-2 bg-white/5 border border-white/20 rounded-lg text-white placeholder-gray-500 focus:border-purple-500 focus:outline-none text-sm" />
         </div>
         <div className="flex gap-2">
           <button onClick={async () => { try { await form.$sync(); await form.submit() } catch (e: any) { alert(e.message) } }} disabled={!form.$connected}
             className="flex-1 px-3 py-2 bg-gradient-to-r from-purple-500 to-pink-500 text-white rounded-lg text-sm font-medium disabled:opacity-50 transition-all">
-            {form.$loading ? 'Enviando...' : 'Enviar'}
+            {form.$loading ? t('common.sending') : t('common.send')}
           </button>
-          <button onClick={() => form.reset()} className="px-3 py-2 bg-gray-600 text-white rounded-lg text-sm hover:bg-gray-500 transition-all">Limpar</button>
+          <button onClick={() => form.reset()} className="px-3 py-2 bg-gray-600 text-white rounded-lg text-sm hover:bg-gray-500 transition-all">{t('common.clear')}</button>
         </div>
       </div>
       <details className="mt-3">
-        <summary className="text-gray-500 text-xs cursor-pointer">Estado do servidor</summary>
+        <summary className="text-gray-500 text-xs cursor-pointer">{t('common.serverState')}</summary>
         <pre className="mt-2 p-2 bg-black/40 rounded-lg text-xs text-green-400 overflow-auto">{JSON.stringify(form.$state, null, 2)}</pre>
       </details>
     </div>
@@ -610,98 +605,103 @@ interface NavGroup {
   items: { id: string; label: string }[]
 }
 
-const navigation: NavGroup[] = [
-  {
-    title: 'Introducao',
-    items: [
-      { id: 'overview', label: 'O que sao Live Components?' },
-      { id: 'architecture', label: 'Arquitetura' },
-    ],
-  },
-  {
-    title: 'Packages',
-    items: [
-      { id: 'packages', label: 'Arquitetura de Packages' },
-      { id: 'installation', label: 'Instalacao' },
-    ],
-  },
-  {
-    title: 'Framework Setup',
-    items: [
-      { id: 'framework-setup', label: 'Setup por Framework' },
-    ],
-  },
-  {
-    title: 'Primeiros Passos',
-    items: [
-      { id: 'server-component', label: 'Server + Client' },
-      { id: 'result', label: 'Resultado (Demo)' },
-    ],
-  },
-  {
-    title: 'Estado',
-    items: [
-      { id: 'direct-access', label: 'Direto vs setState' },
-      { id: 'set-value', label: 'setValue (Generico)' },
-    ],
-  },
-  {
-    title: 'Formularios',
-    items: [
-      { id: 'field-binding', label: '$field() Binding' },
-    ],
-  },
-  {
-    title: 'Multi-User',
-    items: [
-      { id: 'rooms', label: 'Room System' },
-      { id: 'room-emit', label: 'Emitir Eventos' },
-      { id: 'room-listen', label: 'Escutar Eventos' },
-      { id: 'room-demo', label: 'Demo Compartilhada' },
-      { id: 'cursors-demo', label: 'Live Cursors' },
-      { id: 'room-flow', label: 'Fluxo de Eventos' },
-    ],
-  },
-  {
-    title: 'Avancado',
-    items: [
-      { id: 'server-tasks', label: 'Server Tasks (Clock)' },
-      { id: 'lifecycle', label: 'Ciclo de Vida' },
-      { id: 'constructor', label: 'Constructor & Destroy' },
-      { id: 'state-signing', label: 'Assinatura de Estado' },
-    ],
-  },
-  {
-    title: 'Horizontal Scaling',
-    items: [
-      { id: 'cluster-overview', label: 'Cluster Overview' },
-      { id: 'cluster-setup', label: 'Setup com Redis' },
-      { id: 'cluster-keys', label: 'Redis Keys & Config' },
-      { id: 'cluster-failover', label: 'Failover & Split-Brain' },
-      { id: 'cluster-custom', label: 'Custom Adapter' },
-    ],
-  },
-  {
-    title: 'Referencia',
-    items: [
-      { id: 'client-api', label: 'Client API' },
-      { id: 'server-api', label: 'Server API' },
-      { id: 'rules', label: 'Regras e Boas Praticas' },
-    ],
-  },
-]
+function useNavigation(): NavGroup[] {
+  const { t } = useLocale()
+  return [
+    {
+      title: t('nav.groups.introduction'),
+      items: [
+        { id: 'overview', label: t('nav.items.overview') },
+        { id: 'architecture', label: t('nav.items.architecture') },
+      ],
+    },
+    {
+      title: t('nav.groups.packages'),
+      items: [
+        { id: 'packages', label: t('nav.items.packages') },
+        { id: 'installation', label: t('nav.items.installation') },
+      ],
+    },
+    {
+      title: t('nav.groups.frameworkSetup'),
+      items: [
+        { id: 'framework-setup', label: t('nav.items.frameworkSetup') },
+      ],
+    },
+    {
+      title: t('nav.groups.gettingStarted'),
+      items: [
+        { id: 'server-component', label: t('nav.items.serverComponent') },
+        { id: 'result', label: t('nav.items.result') },
+      ],
+    },
+    {
+      title: t('nav.groups.state'),
+      items: [
+        { id: 'direct-access', label: t('nav.items.directAccess') },
+        { id: 'set-value', label: t('nav.items.setValue') },
+      ],
+    },
+    {
+      title: t('nav.groups.forms'),
+      items: [
+        { id: 'field-binding', label: t('nav.items.fieldBinding') },
+      ],
+    },
+    {
+      title: t('nav.groups.multiUser'),
+      items: [
+        { id: 'rooms', label: t('nav.items.rooms') },
+        { id: 'room-emit', label: t('nav.items.roomEmit') },
+        { id: 'room-listen', label: t('nav.items.roomListen') },
+        { id: 'room-demo', label: t('nav.items.roomDemo') },
+        { id: 'cursors-demo', label: t('nav.items.cursorsDemo') },
+        { id: 'room-flow', label: t('nav.items.roomFlow') },
+      ],
+    },
+    {
+      title: t('nav.groups.advanced'),
+      items: [
+        { id: 'server-tasks', label: t('nav.items.serverTasks') },
+        { id: 'lifecycle', label: t('nav.items.lifecycle') },
+        { id: 'constructor', label: t('nav.items.constructor') },
+        { id: 'state-signing', label: t('nav.items.stateSigning') },
+      ],
+    },
+    {
+      title: t('nav.groups.horizontalScaling'),
+      items: [
+        { id: 'cluster-overview', label: t('nav.items.clusterOverview') },
+        { id: 'cluster-setup', label: t('nav.items.clusterSetup') },
+        { id: 'cluster-keys', label: t('nav.items.clusterKeys') },
+        { id: 'cluster-failover', label: t('nav.items.clusterFailover') },
+        { id: 'cluster-custom', label: t('nav.items.clusterCustom') },
+      ],
+    },
+    {
+      title: t('nav.groups.reference'),
+      items: [
+        { id: 'client-api', label: t('nav.items.clientApi') },
+        { id: 'server-api', label: t('nav.items.serverApi') },
+        { id: 'rules', label: t('nav.items.rules') },
+      ],
+    },
+  ]
+}
 
 // ─── Sidebar Component ──────────────────────────────────────────────────────────
 
 function Sidebar({ activeId }: { activeId: string }) {
+  const { t } = useLocale()
+  const navigation = useNavigation()
   return (
     <aside className="w-64 shrink-0 hidden lg:block border-r border-white/10 bg-slate-900/80 backdrop-blur-md">
       <div className="sticky top-[72px] h-[calc(100vh-72px)] overflow-y-auto py-8 px-5 custom-scrollbar">
         <div className="mb-8">
           <h2 className="text-lg font-bold bg-gradient-to-r from-blue-400 via-purple-400 to-pink-400 bg-clip-text text-transparent">
-            Live Components
+            {t('hero.title')}
           </h2>
-          <p className="text-xs text-gray-500 mt-1">v{__FLUXSTACK_LIVE_VERSION__} — @fluxstack/live</p>
+          <p className="text-xs text-gray-500 mt-1">{t('common.version')}</p>
         </div>
 
         <nav className="space-y-6">
@@ -741,13 +741,15 @@ function Sidebar({ activeId }: { activeId: string }) {
 
 function MobileToc() {
   const [open, setOpen] = useState(false)
+  const { t } = useLocale()
+  const navigation = useNavigation()
   return (
     <div className="lg:hidden mb-6">
       <button
         onClick={() => setOpen(!open)}
         className="w-full flex items-center justify-between px-4 py-3 bg-white/5 border border-white/10 rounded-xl text-sm text-gray-300"
       >
-        <span>Navegacao</span>
+        <span>{t('common.navigation')}</span>
         <span className={`transition-transform ${open ? 'rotate-180' : ''}`}>&#x25BC;</span>
       </button>
       {open && (
@@ -774,61 +776,48 @@ function MobileToc() {
 // ─── Main Page ──────────────────────────────────────────────────────────────────
 
 export function LiveDocsPage() {
-  const [activeId, setActiveId] = useState('overview')
-  const contentRef = useRef<HTMLDivElement>(null)
+  const [mobileOpen, setMobileOpen] = useState(false)
+  const activeSection = useActiveSection(allSectionIds)
+  const { t, translations, locale } = useLocale()
+  const charts = getCharts(locale)
 
-  // Intersection observer to track active section
-  useEffect(() => {
-    const allIds = navigation.flatMap(g => g.items.map(i => i.id))
-    const observers: IntersectionObserver[] = []
-
-    const callback = (entries: IntersectionObserverEntry[]) => {
-      for (const entry of entries) {
-        if (entry.isIntersecting) {
-          setActiveId(entry.target.id)
-        }
-      }
-    }
-
-    const observer = new IntersectionObserver(callback, {
-      rootMargin: '-80px 0px -60% 0px',
-      threshold: 0,
-    })
-
-    for (const id of allIds) {
-      const el = document.getElementById(id)
-      if (el) observer.observe(el)
-    }
-
-    observers.push(observer)
-
-    return () => {
-      for (const obs of observers) obs.disconnect()
-    }
-  }, [])
+  const handleNavigate = (id: string) => {
+    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' })
+  }
 
   return (
     <div className="flex min-h-[calc(100vh-72px)]">
       {/* Sidebar */}
-      <Sidebar activeId={activeId} />
+      <DocsSidebar
+        activeSection={activeSection}
+        onNavigate={handleNavigate}
+        mobileOpen={mobileOpen}
+        onMobileClose={() => setMobileOpen(false)}
+      />
 
       {/* Content */}
-      <main ref={contentRef} className="flex-1 min-w-0 px-6 lg:px-10 py-8">
+      <main className="flex-1 min-w-0 px-6 lg:px-10 py-8 lg:pl-[276px]">
         <div>
 
-          <MobileToc />
+          {/* Mobile menu button */}
+          <button
+            onClick={() => setMobileOpen(true)}
+            className="lg:hidden mb-6 w-full flex items-center justify-between px-4 py-3 bg-white/5 border border-white/10 rounded-xl text-sm text-gray-300 hover:bg-white/[0.08] transition-colors"
+          >
+            <span>{t('common.navigation')}</span>
+            <span>&#x2630;</span>
+          </button>
 
           {/* ─── Hero ──────────────────────────────────────────────── */}
           <div className="mb-16">
             <h1 className="text-4xl lg:text-5xl font-bold mb-4 bg-gradient-to-r from-blue-400 via-purple-400 to-pink-400 bg-clip-text text-transparent">
-              Live Components
+              {t('hero.title')}
             </h1>
             <p className="text-lg text-gray-300 leading-relaxed">
-              Componentes reativos com estado no servidor, sincronizados em tempo real via WebSocket.
-              Inspirado em <span className="text-purple-400 font-semibold">Laravel Livewire</span> e <span className="text-blue-400 font-semibold">Phoenix LiveView</span>.
+              {t('hero.subtitle')}
             </p>
             <div className="flex flex-wrap gap-2 mt-5">
-              {['Server-Side State', 'WebSocket Sync', 'Reactive Proxy', 'Room Events', 'Persistence', 'Type-Safe', 'publicActions'].map((f) => (
+              {translations.hero.tags.map((f) => (
                 <span key={f} className="px-2.5 py-1 bg-white/5 border border-white/10 text-gray-400 rounded-full text-xs">{f}</span>
               ))}
             </div>
@@ -839,18 +828,16 @@ export function LiveDocsPage() {
           {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
 
           {/* ─── Overview ──────────────────────────────────────────── */}
-          <section id="overview" className="scroll-mt-24 mb-16">
-            <h2 className="text-2xl font-bold text-white mb-5">O que sao Live Components?</h2>
+          <section id="overview" className="scroll-mt-24 mb-24">
+            <h2 className="text-2xl font-bold text-white mb-5">{t('overview.title')}</h2>
             <p className="text-gray-300 leading-relaxed mb-6">
-              Live Components sao componentes cujo <strong className="text-white">estado vive no servidor</strong>.
-              Quando o estado muda no server, ele e automaticamente sincronizado com o frontend via WebSocket.
-              O frontend apenas renderiza o estado recebido e envia acoes de volta ao servidor.
+              {t('overview.description')}
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-4">
               {[
-                { icon: '\u26A1', title: 'Server-Side State', desc: 'Estado gerenciado no servidor com sync automatico.' },
-                { icon: '\uD83D\uDD04', title: 'Real-Time Sync', desc: 'Mudancas propagam instantaneamente via WebSocket.' },
-                { icon: '\uD83D\uDC65', title: 'Multi-User Rooms', desc: 'Sistema de salas para sincronizar usuarios.' },
+                { icon: '\u26A1', title: t('overview.cards.serverState.title'), desc: t('overview.cards.serverState.desc') },
+                { icon: '\uD83D\uDD04', title: t('overview.cards.realTimeSync.title'), desc: t('overview.cards.realTimeSync.desc') },
+                { icon: '\uD83D\uDC65', title: t('overview.cards.multiUserRooms.title'), desc: t('overview.cards.multiUserRooms.desc') },
               ].map((card) => (
                 <div key={card.title} className="bg-white/5 border border-white/10 rounded-xl p-5">
                   <div className="text-2xl mb-2">{card.icon}</div>
@@ -862,97 +849,27 @@ export function LiveDocsPage() {
           </section>
 
           {/* ─── Architecture ──────────────────────────────────────── */}
-          <section id="architecture" className="scroll-mt-24 mb-16">
-            <h2 className="text-2xl font-bold text-white mb-5">Arquitetura</h2>
+          <section id="architecture" className="scroll-mt-24 mb-24">
+            <h2 className="text-2xl font-bold text-white mb-5">{t('architecture.title')}</h2>
             <p className="text-gray-300 leading-relaxed mb-6">
-              O fluxo de dados segue um ciclo: o frontend monta o componente via <Hl>COMPONENT_MOUNT</Hl>,
-              chama acoes via <Hl>CALL_ACTION</Hl>, o servidor processa e envia <Hl>STATE_DELTA</Hl> de volta automaticamente.
+              {t('architecture.description')}
             </p>
 
-            <h3 className="text-sm font-semibold text-purple-300 mb-3">Overview (Simplificado)</h3>
-            <MermaidDiagram className="mb-6" chart={`sequenceDiagram
-    participant F as Frontend (React)
-    participant W as WebSocket
-    participant S as LiveServer
+            <h3 className="text-sm font-semibold text-purple-300 mb-3">{t('architecture.overviewSimplified')}</h3>
+            <MermaidDiagram className="mb-6" chart={charts.overview} />
 
-    F->>F: Live.use(LiveCounter)
-    F-->>W: Conecta WS
-    W-->>S: CONNECTION_ESTABLISHED
+            <h3 className="text-sm font-semibold text-blue-300 mb-3">{t('architecture.fullProtocol')}</h3>
+            <MermaidDiagram className="mb-6" chart={charts.fullProtocol} />
 
-    F->>W: COMPONENT_MOUNT
-    W->>S: Cria instancia + onMount()
-    S-->>W: STATE_UPDATE (estado inicial + assinado)
-    W-->>F: $connected = true
-
-    Note over F,S: Interacao
-
-    F->>W: CALL_ACTION: increment
-    W->>S: Valida auth + payload
-    S->>S: this.count++ (setState)
-    S-->>W: ACTION_RESPONSE (resultado)
-    S-->>W: STATE_DELTA { count: 1 }
-    W-->>F: $state.count = 1
-    F->>F: Re-render automatico`} />
-
-            <h3 className="text-sm font-semibold text-blue-300 mb-3">Protocolo Completo</h3>
-            <MermaidDiagram className="mb-6" chart={`sequenceDiagram
-    participant C as Client
-    participant S as LiveServer
-
-    rect rgba(124, 58, 237, 0.08)
-    Note over C,S: 1. Conexao
-    C->>S: WebSocket connect
-    S-->>C: CONNECTION_ESTABLISHED (connectionId)
-    end
-
-    rect rgba(59, 130, 246, 0.08)
-    Note over C,S: 2. Montagem
-    C->>S: COMPONENT_MOUNT (component, props, room?)
-    S->>S: Auth check + cria instancia
-    S->>S: onConnect() + onMount()
-    S->>S: Assina estado (HMAC-SHA256)
-    S-->>C: STATE_UPDATE (state + signedState)
-    end
-
-    rect rgba(16, 185, 129, 0.08)
-    Note over C,S: 3. Acao (request-response)
-    C->>S: CALL_ACTION (action, payload, requestId)
-    S->>S: Valida: auth → payload (Zod) → rate limit
-    S->>S: Executa metodo → setState()
-    S-->>C: ACTION_RESPONSE (result, requestId)
-    S-->>C: STATE_DELTA (delta, via batcher)
-    end
-
-    rect rgba(245, 158, 11, 0.08)
-    Note over C,S: 4. Heartbeat (30s)
-    C->>S: COMPONENT_PING
-    S-->>C: COMPONENT_PONG
-    end
-
-    rect rgba(239, 68, 68, 0.08)
-    Note over C,S: 5. Desmontagem
-    C->>S: COMPONENT_UNMOUNT
-    S->>S: destroy() + cleanup salas
-    end`} />
-
-            <h3 className="text-lg font-semibold text-white mb-3">Tipos de Mensagem</h3>
+            <h3 className="text-lg font-semibold text-white mb-3">{t('architecture.messageTypes')}</h3>
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 mb-6">
               <div className="bg-white/5 border border-white/10 rounded-xl overflow-hidden">
                 <div className="px-4 py-2 bg-purple-500/10 border-b border-white/10">
-                  <span className="text-xs font-semibold text-purple-300">Client → Server</span>
+                  <span className="text-xs font-semibold text-purple-300">{t('architecture.clientToServer')}</span>
                 </div>
                 <div className="p-4">
                   <div className="space-y-1 text-xs font-mono text-gray-300">
-                    {[
-                      ['COMPONENT_MOUNT', 'Montar componente'],
-                      ['COMPONENT_UNMOUNT', 'Desmontar'],
-                      ['COMPONENT_REHYDRATE', 'Restaurar estado assinado'],
-                      ['CALL_ACTION', 'Chamar acao no servidor'],
-                      ['COMPONENT_PING', 'Heartbeat (30s)'],
-                      ['AUTH', 'Autenticacao'],
-                      ['ROOM_JOIN / ROOM_LEAVE', 'Entrar/sair de sala'],
-                      ['FILE_UPLOAD_*', 'Upload de arquivos'],
-                    ].map(([msg, desc]) => (
+                    {translations.architecture.clientMessages.map(([msg, desc]) => (
                       <div key={msg} className="flex items-baseline gap-2">
                         <span className="text-purple-400 shrink-0">{msg}</span>
                         <span className="text-gray-500">— {desc}</span>
@@ -963,20 +880,11 @@ export function LiveDocsPage() {
               </div>
               <div className="bg-white/5 border border-white/10 rounded-xl overflow-hidden">
                 <div className="px-4 py-2 bg-blue-500/10 border-b border-white/10">
-                  <span className="text-xs font-semibold text-blue-300">Server → Client</span>
+                  <span className="text-xs font-semibold text-blue-300">{t('architecture.serverToClient')}</span>
                 </div>
                 <div className="p-4">
                   <div className="space-y-1 text-xs font-mono text-gray-300">
-                    {[
-                      ['CONNECTION_ESTABLISHED', 'Conexao aberta (connectionId)'],
-                      ['STATE_UPDATE', 'Estado completo (mount/rehydrate)'],
-                      ['STATE_DELTA', 'Delta parcial (batched)'],
-                      ['ACTION_RESPONSE', 'Resultado da acao (requestId)'],
-                      ['COMPONENT_PONG', 'Resposta heartbeat'],
-                      ['AUTH_RESPONSE', 'Resultado autenticacao'],
-                      ['ROOM_EVENT / ROOM_JOINED', 'Eventos de sala'],
-                      ['FILE_UPLOAD_PROGRESS', 'Progresso upload'],
-                    ].map(([msg, desc]) => (
+                    {translations.architecture.serverMessages.map(([msg, desc]) => (
                       <div key={msg} className="flex items-baseline gap-2">
                         <span className="text-blue-400 shrink-0">{msg}</span>
                         <span className="text-gray-500">— {desc}</span>
@@ -988,33 +896,24 @@ export function LiveDocsPage() {
             </div>
 
             <InfoBox type="info">
-              Mensagens sao enfileiradas num <Hl>batcher</Hl> — multiplos <Hl>setState()</Hl> na mesma acao
-              resultam em um unico <Hl>STATE_DELTA</Hl> combinado. O estado e persistido automaticamente
-              no <Hl>localStorage</Hl> do cliente (assinado com HMAC-SHA256).
-              Em caso de reconexao, o estado e re-hidratado via <Hl>COMPONENT_REHYDRATE</Hl>.
+              {t('architecture.batcherInfo')}
             </InfoBox>
           </section>
 
           {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
           {/* ─── GRUPO: Packages ──────────────────────────────────── */}
           {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
-          <hr className="border-white/10 my-16" />
+          <hr className="border-white/[0.06] my-20" />
 
           {/* ─── Package Architecture ────────────────────────────── */}
-          <section id="packages" className="scroll-mt-24 mb-16">
-            <h2 className="text-2xl font-bold text-white mb-5">Arquitetura de Packages</h2>
+          <section id="packages" className="scroll-mt-24 mb-24">
+            <h2 className="text-2xl font-bold text-white mb-5">{t('packages.title')}</h2>
             <p className="text-gray-300 leading-relaxed mb-6">
-              Live Components sao distribuidos como <strong className="text-white">packages independentes</strong> no monorepo <Hl>@fluxstack/live-*</Hl>.
-              Cada package tem uma responsabilidade especifica, permitindo instalar somente o que voce precisa.
+              {t('packages.description')}
             </p>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
-              {[
-                { pkg: '@fluxstack/live', desc: 'Core: LiveComponent base, Room System, Auth, State Management, Connection Manager', color: 'purple' },
-                { pkg: '@fluxstack/live-elysia', desc: 'Adapter para Elysia.js — integra WebSocket handler com o server Elysia', color: 'blue' },
-                { pkg: '@fluxstack/live-react', desc: 'React hooks: Live.use(), $field(), $state reativo, auto-reconnect', color: 'cyan' },
-                { pkg: '@fluxstack/live-client', desc: 'Client core: protocolo WebSocket, state signing, reconnect logic', color: 'emerald' },
-              ].map((item) => (
+              {translations.packages.items.map((item) => (
                 <div key={item.pkg} className="bg-white/5 border border-white/10 rounded-xl p-5">
                   <h4 className={`font-mono text-sm font-semibold mb-1 ${
                     item.color === 'purple' ? 'text-purple-300' :
@@ -1027,7 +926,7 @@ export function LiveDocsPage() {
             </div>
 
             <CodeBlock
-              title="Imports — Server vs Client"
+              title={t('codeTitle.importsServerVsClient')}
               code={`// ─── Server (app/server/live/) ───────────────────
 import { LiveComponent } from '@fluxstack/live'
 
@@ -1039,36 +938,34 @@ import { elysiaLive } from '@fluxstack/live-elysia'`}
             />
 
             <InfoBox type="info">
-              <strong>publicActions (obrigatorio):</strong> Toda classe Live Component deve declarar <Hl>static publicActions = [&apos;action1&apos;, &apos;action2&apos;] as const</Hl>.
-              Isso define explicitamente quais metodos o cliente pode chamar via WebSocket, garantindo seguranca por design.
+              {t('packages.publicActionsInfo')}
             </InfoBox>
           </section>
 
           {/* ─── Installation ────────────────────────────────────── */}
-          <section id="installation" className="scroll-mt-24 mb-16">
-            <h2 className="text-2xl font-bold text-white mb-5">Instalacao</h2>
+          <section id="installation" className="scroll-mt-24 mb-24">
+            <h2 className="text-2xl font-bold text-white mb-5">{t('installation.title')}</h2>
             <CodeBlock
-              title="Terminal"
+              title={t('codeTitle.terminal')}
               language="bash"
               code={`# Instalar packages necessarios
 bun add @fluxstack/live @fluxstack/live-elysia @fluxstack/live-react @fluxstack/live-client`}
             />
             <InfoBox type="tip">
-              Para desenvolvimento local com o monorepo, use <Hl>bun link</Hl> para linkar os packages diretamente do source.
-              O Vite resolve automaticamente para o TypeScript source quando o monorepo local e detectado.
+              {t('installation.tip')}
             </InfoBox>
           </section>
 
           {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
           {/* ─── GRUPO: Framework Setup ──────────────────────────── */}
           {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
-          <hr className="border-white/10 my-16" />
+          <hr className="border-white/[0.06] my-20" />
 
           {/* ─── Framework Setup (Tabs) ──────────────────────────── */}
-          <section id="framework-setup" className="scroll-mt-24 mb-16">
-            <h2 className="text-2xl font-bold text-white mb-2">Framework Setup</h2>
+          <section id="framework-setup" className="scroll-mt-24 mb-24">
+            <h2 className="text-2xl font-bold text-white mb-2">{t('frameworkSetup.title')}</h2>
             <p className="text-gray-400 text-sm mb-6">
-              Escolha seu framework server-side. O client React funciona com qualquer adapter.
+              {t('frameworkSetup.description')}
             </p>
 
             {(() => {
@@ -1086,14 +983,13 @@ bun add @fluxstack/live @fluxstack/live-elysia @fluxstack/live-react @fluxstack/
           {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
           {/* ─── GRUPO: Primeiros Passos ───────────────────────────── */}
           {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
-          <hr className="border-white/10 my-16" />
+          <hr className="border-white/[0.06] my-20" />
 
           {/* ─── Server + Client Component (side by side) ────────── */}
-          <section id="server-component" className="scroll-mt-24 mb-16">
-            <h2 className="text-2xl font-bold text-white mb-5">Primeiros Passos: Server + Client</h2>
+          <section id="server-component" className="scroll-mt-24 mb-24">
+            <h2 className="text-2xl font-bold text-white mb-5">{t('serverComponent.title')}</h2>
             <p className="text-gray-300 leading-relaxed mb-6">
-              Crie o componente no servidor (<Hl>app/server/live/</Hl>) e monte no frontend com <Hl>Live.use()</Hl>.
-              O estado do servidor fica disponivel em <Hl>$state</Hl> e as acoes podem ser chamadas diretamente.
+              {t('serverComponent.description')}
             </p>
 
             <div id="client-component" className="scroll-mt-24 grid grid-cols-1 lg:grid-cols-2 gap-3 items-start">
@@ -1155,16 +1051,15 @@ export function CounterDemo() {
             </div>
 
             <InfoBox type="tip">
-              <strong>Reactive Proxy:</strong> Basta fazer <Hl>this.count++</Hl> e o estado sincroniza automaticamente.
-              Nao e necessario chamar <Hl>setState()</Hl> para propriedades individuais.
+              {t('serverComponent.reactiveProxyTip')}
             </InfoBox>
           </section>
 
           {/* ─── Result Demo ───────────────────────────────────────── */}
-          <section id="result" className="scroll-mt-24 mb-16">
-            <h2 className="text-2xl font-bold text-white mb-5">Resultado</h2>
+          <section id="result" className="scroll-mt-24 mb-24">
+            <h2 className="text-2xl font-bold text-white mb-5">{t('result.title')}</h2>
             <p className="text-gray-300 leading-relaxed mb-3">
-              Com os dois componentes acima (Server + Client), o resultado e um contador funcional com estado no servidor:
+              {t('result.description')}
             </p>
             <CodeOrDemo
               files={[
@@ -1224,8 +1119,7 @@ export function CounterDemo() {
                 <div>
                   <InteractiveCounterDemo />
                   <p className="text-gray-500 text-xs mt-2">
-                    Ao clicar "+", o frontend envia <Hl>increment()</Hl> via WebSocket. O servidor executa <Hl>this.count++</Hl> e
-                    o Proxy emite um <Hl>STATE_DELTA</Hl> de volta, re-renderizando automaticamente.
+                    {t('result.demoExplanation')}
                   </p>
                 </div>
               }
@@ -1235,19 +1129,18 @@ export function CounterDemo() {
           {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
           {/* ─── GRUPO: Estado ─────────────────────────────────────── */}
           {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
-          <hr className="border-white/10 my-16" />
+          <hr className="border-white/[0.06] my-20" />
 
           {/* ─── Direct Access + setState (side by side) ────────────── */}
-          <section id="direct-access" className="scroll-mt-24 mb-16">
-            <h2 className="text-2xl font-bold text-white mb-5">Gerenciamento de Estado</h2>
+          <section id="direct-access" className="scroll-mt-24 mb-24">
+            <h2 className="text-2xl font-bold text-white mb-5">{t('directAccess.title')}</h2>
             <p className="text-gray-300 leading-relaxed mb-6">
-              Duas formas de atualizar o estado no servidor: <strong className="text-white">acesso direto</strong> via Proxy (1 prop por vez)
-              ou <strong className="text-white">setState</strong> para batch updates (multiplas props, 1 delta).
+              {t('directAccess.description')}
             </p>
 
             <div id="set-state" className="scroll-mt-24 grid grid-cols-1 lg:grid-cols-2 gap-3 items-start">
               <div>
-                <h3 className="text-sm font-semibold text-purple-300 mb-2">Acesso Direto (1 prop = 1 delta)</h3>
+                <h3 className="text-sm font-semibold text-purple-300 mb-2">{t('directAccess.directTitle')}</h3>
                 <CodeBlock className="" code={`// Declara a propriedade para TypeScript
 declare count: number
 declare message: string
@@ -1257,7 +1150,7 @@ this.count++           // 1 STATE_DELTA emitido
 this.message = 'Ola'   // 1 STATE_DELTA emitido`} />
               </div>
               <div>
-                <h3 className="text-sm font-semibold text-blue-300 mb-2">setState - Batch (N props = 1 delta)</h3>
+                <h3 className="text-sm font-semibold text-blue-300 mb-2">{t('directAccess.batchTitle')}</h3>
                 <CodeBlock className="" code={`// Uma unica emissao de STATE_DELTA para todas
 this.setState({
   count: newCount,
@@ -1274,16 +1167,15 @@ this.setState(prev => ({
             </div>
 
             <InfoBox type="warning">
-              <strong>Performance:</strong> Cada acesso direto (<Hl>this.count++</Hl>) emite 1 <Hl>STATE_DELTA</Hl>.
-              Para 3+ propriedades, use <Hl>setState()</Hl> para agrupar em um unico delta.
+              {t('directAccess.performanceWarning')}
             </InfoBox>
           </section>
 
           {/* ─── setValue ──────────────────────────────────────────── */}
-          <section id="set-value" className="scroll-mt-24 mb-16">
-            <h2 className="text-2xl font-bold text-white mb-5">setValue (Generico)</h2>
+          <section id="set-value" className="scroll-mt-24 mb-24">
+            <h2 className="text-2xl font-bold text-white mb-5">{t('setValue.title')}</h2>
             <p className="text-gray-300 leading-relaxed mb-3">
-              Acao built-in que permite ao cliente setar qualquer chave sem definir uma acao customizada no servidor.
+              {t('setValue.description')}
             </p>
             <CodeBlock code={`// O cliente pode setar qualquer chave do estado
 await component.setValue({ key: 'count', value: 42 })`} />
@@ -1292,14 +1184,13 @@ await component.setValue({ key: 'count', value: 42 })`} />
           {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
           {/* ─── GRUPO: Formularios ────────────────────────────────── */}
           {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
-          <hr className="border-white/10 my-16" />
+          <hr className="border-white/[0.06] my-20" />
 
           {/* ─── Field Binding ─────────────────────────────────────── */}
-          <section id="field-binding" className="scroll-mt-24 mb-16">
-            <h2 className="text-2xl font-bold text-white mb-5">$field() - Form Binding</h2>
+          <section id="field-binding" className="scroll-mt-24 mb-24">
+            <h2 className="text-2xl font-bold text-white mb-5">{t('fieldBinding.title')}</h2>
             <p className="text-gray-300 leading-relaxed mb-3">
-              O helper <Hl>$field()</Hl> vincula campos de formulario ao estado do servidor com
-              diferentes estrategias de sincronizacao:
+              {t('fieldBinding.description')}
             </p>
             <CodeOrDemo
               files={[
@@ -1385,7 +1276,7 @@ export function FormDemo() {
               demo={
                 <div>
                   <p className="text-gray-300 text-sm mb-2">
-                    Experimente: "Nome" sincroniza ao perder foco, "Email" sincroniza 500ms apos parar de digitar:
+                    {t('fieldBinding.demoHint')}
                   </p>
                   <InteractiveFormDemo />
                 </div>
@@ -1396,40 +1287,19 @@ export function FormDemo() {
           {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
           {/* ─── GRUPO: Multi-User ─────────────────────────────────── */}
           {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
-          <hr className="border-white/10 my-16" />
+          <hr className="border-white/[0.06] my-20" />
 
           {/* ─── Rooms ─────────────────────────────────────────────── */}
-          <section id="rooms" className="scroll-mt-24 mb-16">
-            <h2 className="text-2xl font-bold text-white mb-5">Room System (Multi-User)</h2>
+          <section id="rooms" className="scroll-mt-24 mb-24">
+            <h2 className="text-2xl font-bold text-white mb-5">{t('rooms.title')}</h2>
             <p className="text-gray-300 leading-relaxed mb-6">
-              O sistema de <strong className="text-white">Rooms</strong> permite que multiplos usuarios sincronizem estado em tempo real.
-              Componentes na mesma sala recebem eventos uns dos outros automaticamente.
+              {t('rooms.description')}
             </p>
 
-            <MermaidDiagram className="mb-6" chart={`graph LR
-    subgraph Sala["Room: sala-geral"]
-        direction TB
-        A["User A<br/>LiveChat"]
-        B["User B<br/>LiveChat"]
-        C["User C<br/>LiveChat"]
-    end
-
-    subgraph Server["Server"]
-        RM["Room Manager"]
-    end
-
-    A <-->|WebSocket| RM
-    B <-->|WebSocket| RM
-    C <-->|WebSocket| RM
-
-    API["HTTP API<br/>/api/rooms/sala-geral/messages"] -->|emit| RM
-
-    style Sala fill:#1e1b4b,stroke:#8b5cf6
-    style Server fill:#0f172a,stroke:#4c1d95
-    style API fill:#1e3a5f,stroke:#3b82f6`} />
+            <MermaidDiagram className="mb-6" chart={charts.roomSystem} />
 
             <CodeBlock
-              title="Client: Conectar a uma sala"
+              title={t('codeTitle.clientConnectRoom')}
               code={`const chat = Live.use(LiveChat, {
   room: 'sala-geral'  // Todos na mesma sala sincronizam
 })
@@ -1439,10 +1309,10 @@ await chat.sendMessage({ text: 'Ola!' })`}
           </section>
 
           {/* ─── Room Emit ─────────────────────────────────────────── */}
-          <section id="room-emit" className="scroll-mt-24 mb-16">
-            <h2 className="text-2xl font-bold text-white mb-5">Emitir Eventos para a Sala</h2>
+          <section id="room-emit" className="scroll-mt-24 mb-24">
+            <h2 className="text-2xl font-bold text-white mb-5">{t('roomEmit.title')}</h2>
             <CodeBlock
-              title="Server: Emitir eventos"
+              title={t('codeTitle.serverEmitEvents')}
               code={`async sendMessage(payload: { text: string }) {
   const message = { user: this.state.username, text: payload.text }
 
@@ -1460,10 +1330,10 @@ await chat.sendMessage({ text: 'Ola!' })`}
           </section>
 
           {/* ─── Room Listen ───────────────────────────────────────── */}
-          <section id="room-listen" className="scroll-mt-24 mb-16">
-            <h2 className="text-2xl font-bold text-white mb-5">Escutar Eventos de Outros</h2>
+          <section id="room-listen" className="scroll-mt-24 mb-24">
+            <h2 className="text-2xl font-bold text-white mb-5">{t('roomListen.title')}</h2>
             <CodeBlock
-              title="Server: Escutar eventos"
+              title={t('codeTitle.serverListenEvents')}
               code={`constructor(initialState, ws, options) {
   super(initialState, ws, options)
 
@@ -1478,10 +1348,10 @@ await chat.sendMessage({ text: 'Ola!' })`}
           </section>
 
           {/* ─── Room Demo ─────────────────────────────────────────── */}
-          <section id="room-demo" className="scroll-mt-24 mb-16">
-            <h2 className="text-2xl font-bold text-white mb-5">Demo: Contadores Compartilhados</h2>
+          <section id="room-demo" className="scroll-mt-24 mb-24">
+            <h2 className="text-2xl font-bold text-white mb-5">{t('roomDemo.title')}</h2>
             <p className="text-gray-300 leading-relaxed mb-3">
-              Os dois contadores abaixo estao na <strong className="text-white">mesma sala</strong>. Incremente um e veja o outro atualizar:
+              {t('roomDemo.description')}
             </p>
             <CodeOrDemo
               files={[
@@ -1532,7 +1402,7 @@ const counterB = Live.use(LiveCounter, { room: 'docs-shared' })
                 <div>
                   <InteractiveSharedDemo />
                   <p className="text-gray-500 text-xs mt-2">
-                    Abra esta pagina em outra aba. Ambas compartilham a sala <Hl>docs-shared</Hl> e sincronizam em tempo real.
+                    {t('roomDemo.openTabHint')}
                   </p>
                 </div>
               }
@@ -1540,11 +1410,10 @@ const counterB = Live.use(LiveCounter, { room: 'docs-shared' })
           </section>
 
           {/* ─── Cursors Demo ──────────────────────────────────────── */}
-          <section id="cursors-demo" className="scroll-mt-24 mb-16">
-            <h2 className="text-2xl font-bold text-white mb-5">Live Cursors</h2>
+          <section id="cursors-demo" className="scroll-mt-24 mb-24">
+            <h2 className="text-2xl font-bold text-white mb-5">{t('cursorsDemo.title')}</h2>
             <p className="text-gray-300 leading-relaxed mb-3">
-              Exemplo real de Room Events: cada usuario transmite a posicao do mouse, e todos veem os cursores dos outros em tempo real.
-              <strong className="text-white"> Abra em outra aba</strong> para testar.
+              {t('cursorsDemo.description')} <strong className="text-white">{t('cursorsDemo.openTabHint')}</strong>
             </p>
             <CodeOrDemo
               files={[
@@ -1625,43 +1494,121 @@ export function CursorsDemo() {
           </section>
 
           {/* ─── Room Flow ─────────────────────────────────────────── */}
-          <section id="room-flow" className="scroll-mt-24 mb-16">
-            <h2 className="text-2xl font-bold text-white mb-5">Fluxo de Eventos</h2>
-            <MermaidDiagram chart={`sequenceDiagram
-    participant A as User A
-    participant S as LiveServer
-    participant B as User B
+          <section id="room-flow" className="scroll-mt-24 mb-24">
+            <h2 className="text-2xl font-bold text-white mb-5">{t('roomFlow.title')}</h2>
+            <MermaidDiagram chart={charts.roomFlow} />
+          </section>
 
-    A->>S: CALL_ACTION: sendMessage("Ola!")
+          {/* ─── Typed Rooms (LiveRoom) ─────────────────────────── */}
+          <section id="typed-rooms" className="scroll-mt-24 mb-24">
+            <h2 className="text-2xl font-bold text-white mb-5">{t('typedRooms.title')}</h2>
+            <p className="text-gray-300 leading-relaxed mb-6">
+              {t('typedRooms.description')}
+            </p>
 
-    rect rgba(124, 58, 237, 0.08)
-    Note over S: Processa acao
-    S->>S: 1. setState() para A
-    S-->>A: ACTION_RESPONSE (resultado)
-    S-->>A: STATE_DELTA (batched)
-    end
+            <CodeBlock
+              title={t('codeTitle.defineTypedRoom')}
+              code={`import { LiveRoom } from '@fluxstack/live'
 
-    rect rgba(59, 130, 246, 0.08)
-    Note over S: Room broadcast
-    S->>S: 2. $room.emit('message:new')
-    S->>S: 3. B.onRoomEvent() → setState()
-    S-->>B: STATE_DELTA (batched)
-    end
+interface ChatMessage { from: string; text: string; ts: number }
 
-    Note over A,B: Ambos veem a mensagem`} />
+export class ChatRoom extends LiveRoom<
+  { messages: ChatMessage[]; userCount: number },        // TState
+  { 'message:new': ChatMessage; 'user:joined': string }, // TEvents
+  { topic: string }                                       // TMeta (server-only)
+> {
+  static roomName = 'chat'       // rooms created as "chat:{id}"
+  static defaultState = { messages: [], userCount: 0 }
+
+  onJoin(componentId: string, context?: { userId?: string }) {
+    this.setState({ userCount: this.state.userCount + 1 })
+    this.emit('user:joined', context?.userId ?? 'Anonymous')
+  }
+
+  onLeave(componentId: string) {
+    this.setState({ userCount: this.state.userCount - 1 })
+  }
+
+  sendMessage(from: string, text: string) {
+    const msg = { from, text, ts: Date.now() }
+    this.emit('message:new', msg)  // binary msgpack to all members
+    return msg
+  }
+}`}
+            />
+
+            <CodeBlock
+              className="mt-4"
+              title={t('codeTitle.useTypedRoom')}
+              code={`export class LiveChat extends LiveComponent<{ messages: ChatMessage[] }> {
+  static componentName = 'LiveChat'
+  static defaultState = { messages: [] }
+  static publicActions = ['send'] as const
+
+  constructor(initialState: any, ws: any, options: any) {
+    super(initialState, ws, options)
+    const room = this.$room(ChatRoom, 'general')  // fully typed!
+    room.join()
+    room.on('message:new', (msg) => {              // msg is typed
+      this.setState({ messages: [...this.state.messages, msg] })
+    })
+  }
+
+  send(payload: { text: string }) {
+    const room = this.$room(ChatRoom, 'general')
+    room.emit('message:new', { from: 'user', text: payload.text, ts: Date.now() })
+  }
+}`}
+            />
+
+            <CodeBlock
+              className="mt-4"
+              title={t('codeTitle.registerRooms')}
+              code={`const server = new LiveServer({
+  transport: new ElysiaTransport(app),
+  rooms: [ChatRoom, CounterRoom],  // register typed rooms
+  componentsPath: './server/live',
+})`}
+            />
+
+            <InfoBox type="info">
+              {t('typedRooms.lifecycleInfo')}
+            </InfoBox>
+
+            <h3 className="text-lg font-semibold text-white mt-8 mb-3">{t('typedRooms.binaryProtocol')}</h3>
+            <p className="text-gray-300 leading-relaxed mb-4">
+              {t('typedRooms.binaryProtocolDesc')}
+            </p>
+            <CodeBlock
+              title={t('codeTitle.wireFormat')}
+              language="text"
+              code={`[frameType:u8][compIdLen:u8][compId:utf8][roomIdLen:u8][roomId:utf8][eventLen:u16BE][event:utf8][payload:msgpack]
+
+Frame 0x02: Room event broadcast
+Frame 0x03: Room state update (deep diff — only changed fields)`}
+            />
+
+            <h3 className="text-lg font-semibold text-white mt-8 mb-3">{t('typedRooms.customCodec')}</h3>
+            <CodeBlock
+              title={t('codeTitle.jsonInsteadMsgpack')}
+              code={`export class MyRoom extends LiveRoom<...> {
+  static prefix = 'my'
+  static $options = { codec: 'json' }        // JSON over binary frames
+  // or: static $options = { codec: myCustomCodec }  // { encode, decode }
+}`}
+            />
           </section>
 
           {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
           {/* ─── GRUPO: Avancado ───────────────────────────────────── */}
           {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
-          <hr className="border-white/10 my-16" />
+          <hr className="border-white/[0.06] my-20" />
 
           {/* ─── Server Tasks (Clock) ────────────────────────────────── */}
-          <section id="server-tasks" className="scroll-mt-24 mb-16">
-            <h2 className="text-2xl font-bold text-white mb-5">Server Tasks (Relogio)</h2>
+          <section id="server-tasks" className="scroll-mt-24 mb-24">
+            <h2 className="text-2xl font-bold text-white mb-5">{t('serverTasks.title')}</h2>
             <p className="text-gray-300 leading-relaxed mb-3">
-              O servidor pode executar <strong className="text-white">tarefas em background</strong> usando <Hl>setInterval</Hl> ou timers.
-              O estado atualiza automaticamente no frontend via WebSocket. Exemplo: um relogio que roda no servidor e envia a hora a cada segundo.
+              {t('serverTasks.description')}
             </p>
             <CodeOrDemo
               files={[
@@ -1764,42 +1711,22 @@ export function ClockDemo() {
               demo={<ClockDemo />}
             />
             <InfoBox type="warning">
-              <strong>Cleanup obrigatorio:</strong> Sempre limpe timers/intervals no <Hl>destroy()</Hl>.
-              Sem isso, o interval continua rodando mesmo apos o usuario desconectar, causando memory leak no servidor.
+              {t('serverTasks.cleanupWarning')}
             </InfoBox>
           </section>
 
           {/* ─── Lifecycle ─────────────────────────────────────────── */}
-          <section id="lifecycle" className="scroll-mt-24 mb-16">
-            <h2 className="text-2xl font-bold text-white mb-5">Ciclo de Vida</h2>
+          <section id="lifecycle" className="scroll-mt-24 mb-24">
+            <h2 className="text-2xl font-bold text-white mb-5">{t('lifecycle.title')}</h2>
 
-            <MermaidDiagram className="mb-6" chart={`stateDiagram-v2
-    [*] --> Conexao: Live.use()
-    Conexao --> Montagem: CONNECTION_ESTABLISHED
-    Montagem --> Ativo: COMPONENT_MOUNT → STATE_UPDATE
-    Ativo --> Ativo: CALL_ACTION / STATE_DELTA
-    Ativo --> Destruicao: COMPONENT_UNMOUNT
-    Destruicao --> [*]: destroy()
-
-    Ativo --> Reconexao: WS desconecta
-    Reconexao --> Montagem: COMPONENT_REHYDRATE (estado assinado)
-
-    Ativo --> Heartbeat: PING (30s)
-    Heartbeat --> Ativo: PONG`} />
+            <MermaidDiagram className="mb-6" chart={charts.lifecycle} />
 
             <div className="space-y-4 mb-4">
-              {[
-                { n: '1', t: 'Conexao', d: 'Live.use() abre WebSocket. Server envia CONNECTION_ESTABLISHED com connectionId.' },
-                { n: '2', t: 'Montagem', d: 'Client envia COMPONENT_MOUNT. Server cria instancia, valida auth, roda onMount(), assina estado e envia STATE_UPDATE.' },
-                { n: '3', t: 'Ativo', d: 'Client envia CALL_ACTION com requestId. Server valida (auth → Zod → rate limit), executa, envia ACTION_RESPONSE + STATE_DELTA (batched).' },
-                { n: '4', t: 'Heartbeat', d: 'A cada 30s o client envia COMPONENT_PING. Server responde COMPONENT_PONG. Se falhar, client tenta reconectar.' },
-                { n: '5', t: 'Reconexao', d: 'Client envia COMPONENT_REHYDRATE com estado assinado. Server valida HMAC-SHA256 + idade (24h max) e restaura ou rejeita.' },
-                { n: '6', t: 'Destruicao', d: 'Client envia COMPONENT_UNMOUNT. Server chama destroy() para cleanup (salas, timers, subscriptions).' },
-              ].map(({ n, t, d }) => (
+              {translations.lifecycle.steps.map(({ n, t: stepTitle, d }) => (
                 <div key={n} className="flex gap-4 items-start">
                   <div className="w-8 h-8 rounded-full bg-purple-500/20 border border-purple-500/30 flex items-center justify-center text-purple-300 text-sm font-bold shrink-0">{n}</div>
                   <div>
-                    <h4 className="text-white font-semibold text-sm mb-0.5">{t}</h4>
+                    <h4 className="text-white font-semibold text-sm mb-0.5">{stepTitle}</h4>
                     <p className="text-gray-400 text-sm leading-relaxed">{d}</p>
                   </div>
                 </div>
@@ -1808,10 +1735,10 @@ export function ClockDemo() {
           </section>
 
           {/* ─── Constructor ───────────────────────────────────────── */}
-          <section id="constructor" className="scroll-mt-24 mb-16">
-            <h2 className="text-2xl font-bold text-white mb-5">Constructor & Destroy</h2>
+          <section id="constructor" className="scroll-mt-24 mb-24">
+            <h2 className="text-2xl font-bold text-white mb-5">{t('constructor.title')}</h2>
             <CodeBlock
-              title="Exemplo completo"
+              title={t('codeTitle.completeExample')}
               code={`export class LiveChat extends LiveComponent<typeof LiveChat.defaultState> {
   static componentName = 'LiveChat'
   static defaultState = { messages: [] as string[] }
@@ -1833,53 +1760,24 @@ export function ClockDemo() {
 }`}
             />
             <InfoBox type="tip">
-              Se o componente nao precisa de eventos de sala ou logica customizada,
-              o constructor pode ser <strong>omitido</strong>. A classe base faz o merge automaticamente.
+              {t('constructor.tip')}
             </InfoBox>
           </section>
 
           {/* ─── State Signing ─────────────────────────────────────── */}
-          <section id="state-signing" className="scroll-mt-24 mb-16">
-            <h2 className="text-2xl font-bold text-white mb-5">Assinatura de Estado</h2>
+          <section id="state-signing" className="scroll-mt-24 mb-24">
+            <h2 className="text-2xl font-bold text-white mb-5">{t('stateSigning.title')}</h2>
             <p className="text-gray-300 leading-relaxed mb-6">
-              O estado de cada componente e <strong className="text-white">assinado com HMAC-SHA256</strong> antes de ser persistido no <Hl>localStorage</Hl> do cliente.
-              Isso garante que o estado nao pode ser adulterado — se alguem modificar o JSON no navegador, a assinatura invalida e o servidor rejeita o estado.
+              {t('stateSigning.description')}
             </p>
 
-            <MermaidDiagram className="mb-6" chart={`sequenceDiagram
-    participant C as Cliente
-    participant LS as localStorage
-    participant S as Servidor
-
-    Note over S: Estado muda
-    S->>S: HMAC-SHA256(estado, chave_secreta)
-    S-->>C: STATE_DELTA + assinatura
-
-    Note over C: Persistencia
-    C->>LS: Salva { data, signature, timestamp, version }
-
-    Note over C,S: Reconexao (ex: F5)
-    C->>LS: Le estado assinado
-    C->>S: COMPONENT_REHYDRATE + estado assinado
-
-    rect rgba(16, 185, 129, 0.1)
-    Note over S: Validacao
-    S->>S: 1. Verifica idade (max 24h)
-    S->>S: 2. Recalcula HMAC
-    S->>S: 3. Compara assinaturas (constant-time)
-    end
-
-    alt Assinatura valida
-        S-->>C: Restaura estado anterior
-    else Assinatura invalida / expirada
-        S-->>C: Rejeita → monta estado fresh
-    end`} />
+            <MermaidDiagram className="mb-6" chart={charts.stateSigning} />
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
               {[
-                { icon: '\uD83D\uDD10', title: 'HMAC-SHA256', desc: 'Cada estado e assinado com uma chave secreta do servidor. Impossivel falsificar sem a chave.' },
-                { icon: '\uD83D\uDD04', title: 'Key Rotation', desc: 'A chave rotaciona automaticamente a cada 7 dias. Chaves antigas sao mantidas para validar estados recentes.' },
-                { icon: '\u23F1\uFE0F', title: 'Expiracao 24h', desc: 'Estados assinados expiram apos 24 horas. Reconexoes apos esse prazo iniciam do zero.' },
+                { icon: '\uD83D\uDD10', title: t('stateSigning.cards.hmac.title'), desc: t('stateSigning.cards.hmac.desc') },
+                { icon: '\uD83D\uDD04', title: t('stateSigning.cards.keyRotation.title'), desc: t('stateSigning.cards.keyRotation.desc') },
+                { icon: '\u23F1\uFE0F', title: t('stateSigning.cards.expiration.title'), desc: t('stateSigning.cards.expiration.desc') },
               ].map((card) => (
                 <div key={card.title} className="bg-white/5 border border-white/10 rounded-xl p-5">
                   <div className="text-2xl mb-2">{card.icon}</div>
@@ -1889,9 +1787,9 @@ export function ClockDemo() {
               ))}
             </div>
 
-            <h3 className="text-lg font-semibold text-white mb-3">O que e salvo no localStorage?</h3>
+            <h3 className="text-lg font-semibold text-white mb-3">{t('stateSigning.localStorageTitle')}</h3>
             <CodeBlock
-              title="Estrutura do estado assinado"
+              title={t('codeTitle.signedStateStructure')}
               code={`{
   "data": { "count": 42, "name": "João" },  // Estado real
   "signature": "a1b2c3...f6e5d4",           // HMAC-SHA256 hex
@@ -1904,25 +1802,20 @@ export function ClockDemo() {
               language="json"
             />
 
-            <h3 className="text-lg font-semibold text-white mt-8 mb-3">Fluxo de validacao no servidor</h3>
+            <h3 className="text-lg font-semibold text-white mt-8 mb-3">{t('stateSigning.validationFlowTitle')}</h3>
             <div className="space-y-3 mb-6">
-              {[
-                { n: '1', t: 'Idade', d: 'Rejeita se o estado tem mais de 24 horas.' },
-                { n: '2', t: 'Chave', d: 'Identifica qual chave assinou (keyId). Suporta rotacao — mantem ultimas 5 chaves.' },
-                { n: '3', t: 'HMAC', d: 'Recalcula a assinatura e compara com constant-time equals (previne timing attacks).' },
-                { n: '4', t: 'Resultado', d: 'Valido → restaura estado. Invalido → descarta e monta componente do zero.' },
-              ].map(({ n, t, d }) => (
+              {translations.stateSigning.validationSteps.map(({ n, t: stepTitle, d }) => (
                 <div key={n} className="flex gap-4 items-start">
                   <div className="w-8 h-8 rounded-full bg-purple-500/20 border border-purple-500/30 flex items-center justify-center text-purple-300 text-sm font-bold shrink-0">{n}</div>
                   <div>
-                    <h4 className="text-white font-semibold text-sm mb-0.5">{t}</h4>
+                    <h4 className="text-white font-semibold text-sm mb-0.5">{stepTitle}</h4>
                     <p className="text-gray-400 text-sm leading-relaxed">{d}</p>
                   </div>
                 </div>
               ))}
             </div>
 
-            <h3 className="text-lg font-semibold text-white mb-3">Controle via <Hl>persistState</Hl></h3>
+            <h3 className="text-lg font-semibold text-white mb-3">{t('stateSigning.persistStateTitle')}</h3>
             <CodeBlock
               code={`// Habilitado por padrao — estado persiste e re-hidrata
 const counter = Live.use(LiveCounter)
@@ -1932,30 +1825,27 @@ const clock = Live.use(LiveClock, { persistState: false })`}
             />
 
             <InfoBox type="tip">
-              Use <Hl>{'persistState: false'}</Hl> para componentes que nao faz sentido restaurar,
-              como relogios, cursores ou dados que mudam muito rapido.
+              {t('stateSigning.persistStateTip')}
             </InfoBox>
           </section>
 
           {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
           {/* ─── GRUPO: Horizontal Scaling ──────────────────────────── */}
           {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
-          <hr className="border-white/10 my-16" />
+          <hr className="border-white/[0.06] my-20" />
 
           {/* ─── Cluster Overview ──────────────────────────────────── */}
-          <section id="cluster-overview" className="scroll-mt-24 mb-16">
-            <h2 className="text-2xl font-bold text-white mb-5">Horizontal Scaling (Cluster)</h2>
+          <section id="cluster-overview" className="scroll-mt-24 mb-24">
+            <h2 className="text-2xl font-bold text-white mb-5">{t('clusterOverview.title')}</h2>
             <p className="text-gray-300 leading-relaxed mb-6">
-              Quando voce roda multiplas instancias do servidor atras de um load balancer, <strong className="text-white">singletons precisam de coordenacao</strong> —
-              apenas um servidor deve possuir a instancia real, e os outros devem atuar como proxies transparentes.
-              O <Hl>cluster adapter</Hl> resolve isso automaticamente.
+              {t('clusterOverview.description')}
             </p>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
               {[
-                { icon: '\uD83D\uDD12', title: 'Singleton Ownership', desc: 'Claim atomico via Redis SET NX EX. Primeiro servidor ganha, outros criam proxies transparentes.' },
-                { icon: '\uD83D\uDD00', title: 'Action Forwarding', desc: 'Acoes em proxies sao encaminhadas ao owner via Redis pub/sub. Resultado retorna ao cliente original.' },
-                { icon: '\uD83D\uDEE1\uFE0F', title: 'Failover Automatico', desc: 'Se o owner crashar, o claim expira (TTL). Proximo servidor assume e recupera estado do Redis.' },
+                { icon: '\uD83D\uDD12', title: t('clusterOverview.cards.singletonOwnership.title'), desc: t('clusterOverview.cards.singletonOwnership.desc') },
+                { icon: '\uD83D\uDD00', title: t('clusterOverview.cards.actionForwarding.title'), desc: t('clusterOverview.cards.actionForwarding.desc') },
+                { icon: '\uD83D\uDEE1\uFE0F', title: t('clusterOverview.cards.failover.title'), desc: t('clusterOverview.cards.failover.desc') },
               ].map((card) => (
                 <div key={card.title} className="bg-white/5 border border-white/10 rounded-xl p-5">
                   <div className="text-2xl mb-2">{card.icon}</div>
@@ -1965,88 +1855,33 @@ const clock = Live.use(LiveClock, { persistState: false })`}
               ))}
             </div>
 
-            <h3 className="text-sm font-semibold text-purple-300 mb-3">Arquitetura Multi-Servidor</h3>
-            <MermaidDiagram className="mb-6" chart={`graph TB
-    LB["Load Balancer"] --> SA["Server A<br/>(owner)"]
-    LB --> SB["Server B<br/>(proxy)"]
+            <h3 className="text-sm font-semibold text-purple-300 mb-3">{t('clusterOverview.multiServerArch')}</h3>
+            <MermaidDiagram className="mb-6" chart={charts.clusterMultiServer} />
 
-    subgraph SA_sub["Server A"]
-        direction TB
-        CS["CounterSingleton<br/>state: count=5"]
-        WS1["ws1, ws2<br/>(clients)"]
-        CS --- WS1
-    end
-
-    subgraph SB_sub["Server B"]
-        direction TB
-        RP["RemoteProxy<br/>lastState: count=5"]
-        WS2["ws3, ws4<br/>(clients)"]
-        RP --- WS2
-    end
-
-    SA ---|"pub/sub + state mirror"| Redis["Redis"]
-    SB ---|"pub/sub + state mirror"| Redis
-
-    style SA_sub fill:#1e1b4b,stroke:#8b5cf6
-    style SB_sub fill:#1e1b4b,stroke:#4c1d95
-    style Redis fill:#1e3a5f,stroke:#3b82f6
-    style LB fill:#0f172a,stroke:#a78bfa`} />
-
-            <h3 className="text-sm font-semibold text-blue-300 mb-3">Fluxo de Comunicacao</h3>
-            <MermaidDiagram className="mb-6" chart={`sequenceDiagram
-    participant C1 as Client (Server A)
-    participant A as Server A (Owner)
-    participant R as Redis
-    participant B as Server B (Proxy)
-    participant C2 as Client (Server B)
-
-    Note over A,B: 1. Claim de Singleton
-    A->>R: SET NX singleton:Counter = "instA:id" (TTL 30s)
-    R-->>A: OK (owner!)
-    B->>R: SET NX singleton:Counter
-    R-->>B: null (ja existe)
-    B->>R: GET singleton:Counter
-    R-->>B: "instA:id"
-    Note over B: Cria RemoteProxy
-
-    Note over A,B: 2. Action Forwarding
-    C2->>B: CALL_ACTION: increment
-    B->>R: PUBLISH actions:instA (request)
-    R->>A: action_request
-    A->>A: Verifica ownership + executa
-    A->>R: PUBLISH actions:instB (response)
-    R->>B: action_response
-    B-->>C2: ACTION_RESPONSE
-
-    Note over A,B: 3. State Delta Broadcasting
-    A->>A: setState({count: 6})
-    A->>R: PUBLISH delta channel
-    A-->>C1: STATE_DELTA
-    R->>B: delta message
-    B-->>C2: STATE_DELTA`} />
+            <h3 className="text-sm font-semibold text-blue-300 mb-3">{t('clusterOverview.communicationFlow')}</h3>
+            <MermaidDiagram className="mb-6" chart={charts.clusterCommunication} />
 
             <InfoBox type="info">
-              <strong>Zero mudancas no codigo:</strong> Componentes e clientes nao precisam saber sobre o cluster.
-              O adapter funciona como uma camada transparente — basta adicionar a opcao <Hl>cluster</Hl> no <Hl>LiveServer</Hl>.
+              {t('clusterOverview.zeroChangesInfo')}
             </InfoBox>
           </section>
 
           {/* ─── Cluster Setup ─────────────────────────────────────── */}
-          <section id="cluster-setup" className="scroll-mt-24 mb-16">
-            <h2 className="text-2xl font-bold text-white mb-5">Setup com Redis</h2>
+          <section id="cluster-setup" className="scroll-mt-24 mb-24">
+            <h2 className="text-2xl font-bold text-white mb-5">{t('clusterSetup.title')}</h2>
             <p className="text-gray-300 leading-relaxed mb-6">
-              O <Hl>RedisClusterAdapter</Hl> usa <Hl>ioredis</Hl> para coordenacao via Redis. Basta instalar e configurar:
+              {t('clusterSetup.description')}
             </p>
 
             <CodeBlock
-              title="Instalacao"
+              title={t('codeTitle.installation')}
               language="bash"
               code={`bun add @fluxstack/live-redis ioredis`}
             />
 
-            <h3 className="text-sm font-semibold text-purple-300 mt-6 mb-2">Apenas Cluster (Singletons)</h3>
+            <h3 className="text-sm font-semibold text-purple-300 mt-6 mb-2">{t('clusterSetup.clusterOnly')}</h3>
             <CodeBlock
-              title="server.ts — Cluster adapter"
+              title={t('codeTitle.clusterAdapter')}
               code={`import { Elysia } from 'elysia'
 import Redis from 'ioredis'
 import { LiveServer } from '@fluxstack/live'
@@ -2069,9 +1904,9 @@ await server.start()
 app.listen(3000)`}
             />
 
-            <h3 className="text-sm font-semibold text-blue-300 mt-6 mb-2">Cluster + Room Scaling</h3>
+            <h3 className="text-sm font-semibold text-blue-300 mt-6 mb-2">{t('clusterSetup.clusterAndRooms')}</h3>
             <CodeBlock
-              title="server.ts — Setup completo"
+              title={t('codeTitle.fullSetup')}
               code={`import Redis from 'ioredis'
 import { LiveServer } from '@fluxstack/live'
 import { ElysiaTransport } from '@fluxstack/live-elysia'
@@ -2091,33 +1926,26 @@ const server = new LiveServer({
             />
 
             <InfoBox type="tip">
-              O <Hl>RedisClusterAdapter</Hl> cria automaticamente uma conexao <Hl>subscriber</Hl> duplicada para pub/sub
-              (ioredis exige conexoes separadas para subscribe). Voce pode passar uma instancia customizada via <Hl>subscriber</Hl> option.
+              {t('clusterSetup.subscriberTip')}
             </InfoBox>
           </section>
 
           {/* ─── Cluster Keys & Config ─────────────────────────────── */}
-          <section id="cluster-keys" className="scroll-mt-24 mb-16">
-            <h2 className="text-2xl font-bold text-white mb-5">Redis Keys & Configuracao</h2>
+          <section id="cluster-keys" className="scroll-mt-24 mb-24">
+            <h2 className="text-2xl font-bold text-white mb-5">{t('clusterKeys.title')}</h2>
 
-            <h3 className="text-lg font-semibold text-white mb-3">Chaves Redis</h3>
+            <h3 className="text-lg font-semibold text-white mb-3">{t('clusterKeys.redisKeysTitle')}</h3>
             <div className="bg-white/5 border border-white/10 rounded-xl overflow-hidden mb-6">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-white/10">
-                    <th className="text-left px-4 py-3 text-gray-400 font-medium text-xs">Key Pattern</th>
-                    <th className="text-left px-4 py-3 text-gray-400 font-medium text-xs">TTL</th>
-                    <th className="text-left px-4 py-3 text-gray-400 font-medium text-xs">Descricao</th>
+                    <th className="text-left px-4 py-3 text-gray-400 font-medium text-xs">{t('clusterKeys.tableHeaders.keyPattern')}</th>
+                    <th className="text-left px-4 py-3 text-gray-400 font-medium text-xs">{t('clusterKeys.tableHeaders.ttl')}</th>
+                    <th className="text-left px-4 py-3 text-gray-400 font-medium text-xs">{t('clusterKeys.tableHeaders.description')}</th>
                   </tr>
                 </thead>
                 <tbody className="text-gray-300 text-xs">
-                  {[
-                    ['singleton:{name}', '30s', 'Claim de ownership (SET NX atomico)'],
-                    ['singleton-state:{name}', '1h', 'Espelho de estado (sobrevive crash)'],
-                    ['state:{componentId}', '1h', 'Snapshot de estado por componente'],
-                    ['delta (channel)', '-', 'Pub/sub de state deltas (global)'],
-                    ['actions:{instanceId} (channel)', '-', 'Action forwarding (por instancia)'],
-                  ].map(([key, ttl, desc]) => (
+                  {translations.clusterKeys.keys.map(([key, ttl, desc]) => (
                     <tr key={key} className="border-b border-white/10 last:border-0">
                       <td className="px-4 py-2.5 font-mono text-purple-300">{`fluxstack:cluster:${key}`}</td>
                       <td className="px-4 py-2.5 text-amber-300">{ttl}</td>
@@ -2128,9 +1956,9 @@ const server = new LiveServer({
               </table>
             </div>
 
-            <h3 className="text-lg font-semibold text-white mb-3">Opcoes de Configuracao</h3>
+            <h3 className="text-lg font-semibold text-white mb-3">{t('clusterKeys.configTitle')}</h3>
             <CodeBlock
-              title="RedisClusterAdapterOptions"
+              title={t('codeTitle.redisClusterAdapterOptions')}
               code={`new RedisClusterAdapter({
   redis,                          // ioredis client (obrigatorio)
   subscriber: subscriberRedis,    // client separado para subscriptions (opcional, auto-criado)
@@ -2143,108 +1971,50 @@ const server = new LiveServer({
             />
 
             <InfoBox type="warning">
-              <strong>singletonTtl</strong> deve ser maior que <strong>heartbeatInterval</strong>.
-              Se o heartbeat nao conseguir renovar o claim antes do TTL expirar, outro servidor pode assumir ownership indevidamente.
-              O padrao (30s TTL, 10s heartbeat) da 3 tentativas de renovacao.
+              {t('clusterKeys.ttlWarning')}
             </InfoBox>
           </section>
 
           {/* ─── Cluster Failover ──────────────────────────────────── */}
-          <section id="cluster-failover" className="scroll-mt-24 mb-16">
-            <h2 className="text-2xl font-bold text-white mb-5">Failover & Split-Brain Protection</h2>
+          <section id="cluster-failover" className="scroll-mt-24 mb-24">
+            <h2 className="text-2xl font-bold text-white mb-5">{t('clusterFailover.title')}</h2>
             <p className="text-gray-300 leading-relaxed mb-6">
-              O cluster adapter implementa <strong className="text-white">3 camadas de protecao</strong> contra split-brain
-              e garante recuperacao automatica em caso de crash do owner.
+              {t('clusterFailover.description')}
             </p>
 
-            <h3 className="text-sm font-semibold text-purple-300 mb-3">Cenario: Owner Crashou</h3>
-            <MermaidDiagram className="mb-6" chart={`sequenceDiagram
-    participant A as Server A (Owner)
-    participant R as Redis
-    participant B as Server B (Proxy)
+            <h3 className="text-sm font-semibold text-purple-300 mb-3">{t('clusterFailover.ownerCrashedScenario')}</h3>
+            <MermaidDiagram className="mb-6" chart={charts.clusterFailover} />
 
-    Note over A: CRASH!
-    A-xA: Processo morreu
-
-    Note over R: TTL de 30s expira
-    R->>R: DEL singleton:Counter (auto)
-
-    Note over B: Novo cliente monta Counter
-    B->>R: SET NX singleton:Counter = "instB:id"
-    R-->>B: OK (novo owner!)
-
-    B->>R: GET singleton-state:Counter
-    R-->>B: {count: 42} (estado espelhado)
-    Note over B: Cria singleton local com estado recuperado
-
-    Note over B: Servindo normalmente`} />
-
-            <h3 className="text-lg font-semibold text-white mt-8 mb-3">3 Camadas de Protecao</h3>
+            <h3 className="text-lg font-semibold text-white mt-8 mb-3">{t('clusterFailover.protectionLayersTitle')}</h3>
             <div className="space-y-4 mb-6">
-              {[
-                {
-                  n: '1',
-                  t: 'Action Guard',
-                  d: 'Antes de executar uma acao encaminhada, o owner verifica no Redis se ainda possui o claim. Se perdeu ownership, rejeita com OWNERSHIP_LOST.',
-                },
-                {
-                  n: '2',
-                  t: 'Heartbeat Verification',
-                  d: 'A cada 10s, o owner faz GET no Redis para verificar se o claim ainda e dele antes de renovar (EXPIRE). Se outro servidor assumiu, detecta imediatamente.',
-                },
-                {
-                  n: '3',
-                  t: 'Ownership Lost Callback',
-                  d: 'Quando split-brain e detectado, o adapter notifica o ComponentRegistry. O singleton local e destruido, estado final salvo, e clientes recebem erro OWNERSHIP_LOST.',
-                },
-              ].map(({ n, t, d }) => (
+              {translations.clusterFailover.protectionLayers.map(({ n, t: layerTitle, d }) => (
                 <div key={n} className="flex gap-4 items-start">
                   <div className="w-8 h-8 rounded-full bg-purple-500/20 border border-purple-500/30 flex items-center justify-center text-purple-300 text-sm font-bold shrink-0">{n}</div>
                   <div>
-                    <h4 className="text-white font-semibold text-sm mb-0.5">{t}</h4>
+                    <h4 className="text-white font-semibold text-sm mb-0.5">{layerTitle}</h4>
                     <p className="text-gray-400 text-sm leading-relaxed">{d}</p>
                   </div>
                 </div>
               ))}
             </div>
 
-            <h3 className="text-sm font-semibold text-blue-300 mb-3">Fluxo de Heartbeat</h3>
-            <MermaidDiagram className="mb-6" chart={`flowchart TD
-    HB["Heartbeat (10s)"] --> GET["GET singleton:Counter"]
-    GET --> CHECK{Valor no Redis?}
-
-    CHECK -->|"null (expirou)"| RECLAIM["SET NX (tentar re-claim)"]
-    RECLAIM -->|OK| RENEW["Claim renovado"]
-    RECLAIM -->|null| LOST["Ownership Lost!"]
-
-    CHECK -->|"instA:id (meu)"| EXPIRE["EXPIRE 30s (renovar TTL)"]
-    EXPIRE --> OK["Continua servindo"]
-
-    CHECK -->|"instB:id (outro)"| LOST
-    LOST --> SAVE["Salva estado final"]
-    SAVE --> NOTIFY["Notifica clientes (ERROR)"]
-    NOTIFY --> DESTROY["Destroi singleton local"]
-
-    style LOST fill:#7f1d1d,stroke:#ef4444,color:#fecaca
-    style OK fill:#14532d,stroke:#22c55e,color:#dcfce7
-    style RENEW fill:#14532d,stroke:#22c55e,color:#dcfce7`} />
+            <h3 className="text-sm font-semibold text-blue-300 mb-3">{t('clusterFailover.heartbeatFlowTitle')}</h3>
+            <MermaidDiagram className="mb-6" chart={charts.clusterHeartbeat} />
 
             <InfoBox type="info">
-              <strong>Estado espelhado:</strong> O estado e salvo no Redis com a chave <Hl>singleton-state:{'{{name}}'}</Hl> (TTL 1h),
-              independente do claim (TTL 30s). Isso garante que mesmo apos o crash + expiracao do claim,
-              o proximo owner pode recuperar o ultimo estado conhecido.
+              {t('clusterFailover.mirroredStateInfo')}
             </InfoBox>
           </section>
 
           {/* ─── Custom Adapter ────────────────────────────────────── */}
-          <section id="cluster-custom" className="scroll-mt-24 mb-16">
-            <h2 className="text-2xl font-bold text-white mb-5">Custom Adapter</h2>
+          <section id="cluster-custom" className="scroll-mt-24 mb-24">
+            <h2 className="text-2xl font-bold text-white mb-5">{t('clusterCustom.title')}</h2>
             <p className="text-gray-300 leading-relaxed mb-6">
-              Implemente a interface <Hl>IClusterAdapter</Hl> para usar um backend diferente (ex: NATS, Kafka, etcd):
+              {t('clusterCustom.description')}
             </p>
 
             <CodeBlock
-              title="custom-adapter.ts"
+              title={t('codeTitle.customAdapter')}
               code={`import type { IClusterAdapter, ClusterActionRequest, ClusterActionResponse, ClusterDeltaHandler, ClusterComponentState } from '@fluxstack/live'
 
 class NatsClusterAdapter implements IClusterAdapter {
@@ -2285,7 +2055,7 @@ class NatsClusterAdapter implements IClusterAdapter {
             />
 
             <CodeBlock
-              title="Usando o custom adapter"
+              title={t('codeTitle.usingCustomAdapter')}
               code={`const server = new LiveServer({
   transport: new ElysiaTransport(app),
   componentsPath: join(import.meta.dir, 'components'),
@@ -2295,37 +2065,28 @@ class NatsClusterAdapter implements IClusterAdapter {
             />
 
             <InfoBox type="tip">
-              Os tipos <Hl>IClusterAdapter</Hl>, <Hl>ClusterActionRequest</Hl>, <Hl>ClusterActionResponse</Hl> e <Hl>ClusterDeltaHandler</Hl> sao
-              exportados diretamente de <Hl>@fluxstack/live</Hl>. Nao e necessario importar do package Redis.
+              {t('clusterCustom.typesTip')}
             </InfoBox>
           </section>
 
           {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
           {/* ─── GRUPO: Referencia ─────────────────────────────────── */}
           {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */}
-          <hr className="border-white/10 my-16" />
+          <hr className="border-white/[0.06] my-20" />
 
           {/* ─── Client API ────────────────────────────────────────── */}
-          <section id="client-api" className="scroll-mt-24 mb-16">
-            <h2 className="text-2xl font-bold text-white mb-5">Client API</h2>
+          <section id="client-api" className="scroll-mt-24 mb-24">
+            <h2 className="text-2xl font-bold text-white mb-5">{t('clientApi.title')}</h2>
             <div className="bg-white/5 border border-white/10 rounded-xl overflow-hidden">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-white/10">
-                    <th className="text-left px-4 py-3 text-gray-400 font-medium">Propriedade</th>
-                    <th className="text-left px-4 py-3 text-gray-400 font-medium">Descricao</th>
+                    <th className="text-left px-4 py-3 text-gray-400 font-medium">{t('common.property')}</th>
+                    <th className="text-left px-4 py-3 text-gray-400 font-medium">{t('common.description')}</th>
                   </tr>
                 </thead>
                 <tbody className="text-gray-300">
-                  {[
-                    ['$state', 'Objeto reativo com o estado do servidor'],
-                    ['$connected', 'Boolean - WebSocket conectado'],
-                    ['$loading', 'Boolean - acao em execucao'],
-                    ['$field(key, opts)', 'Binding de campo (blur/change/debounce)'],
-                    ['$sync()', 'Forca sync do estado local com o servidor'],
-                    ['action()', 'Chama acao definida no servidor'],
-                    ['setValue({ key, value })', 'Seta qualquer chave do estado'],
-                  ].map(([p, d]) => (
+                  {translations.clientApi.properties.map(([p, d]) => (
                     <tr key={p} className="border-b border-white/10 last:border-0">
                       <td className="px-4 py-2.5 font-mono text-purple-300 text-xs">{p}</td>
                       <td className="px-4 py-2.5 text-xs">{d}</td>
@@ -2337,31 +2098,18 @@ class NatsClusterAdapter implements IClusterAdapter {
           </section>
 
           {/* ─── Server API ────────────────────────────────────────── */}
-          <section id="server-api" className="scroll-mt-24 mb-16">
-            <h2 className="text-2xl font-bold text-white mb-5">Server API</h2>
+          <section id="server-api" className="scroll-mt-24 mb-24">
+            <h2 className="text-2xl font-bold text-white mb-5">{t('serverApi.title')}</h2>
             <div className="bg-white/5 border border-white/10 rounded-xl overflow-hidden">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-white/10">
-                    <th className="text-left px-4 py-3 text-gray-400 font-medium">Propriedade</th>
-                    <th className="text-left px-4 py-3 text-gray-400 font-medium">Descricao</th>
+                    <th className="text-left px-4 py-3 text-gray-400 font-medium">{t('common.property')}</th>
+                    <th className="text-left px-4 py-3 text-gray-400 font-medium">{t('common.description')}</th>
                   </tr>
                 </thead>
                 <tbody className="text-gray-300">
-                  {[
-                    ['static publicActions', 'Lista de acoes que o cliente pode chamar'],
-                    ['static defaultState', 'Estado inicial do componente'],
-                    ['this.prop', 'Acesso direto via Proxy (auto-sync)'],
-                    ['this.state.prop', 'Acesso via state object (Proxy)'],
-                    ['this.setState(obj)', 'Batch update - 1 delta para N props'],
-                    ['this.setState(fn)', 'Update funcional (estado anterior)'],
-                    ['this.$room(id).join()', 'Entrar em uma sala'],
-                    ['this.$room(id).leave()', 'Sair de uma sala'],
-                    ['this.$room(id).emit()', 'Emitir evento (exceto self)'],
-                    ['this.$room(id).on()', 'Escutar eventos de outros'],
-                    ['this.$rooms', 'Lista de salas do componente'],
-                    ['this.destroy()', 'Cleanup ao desconectar'],
-                  ].map(([p, d]) => (
+                  {translations.serverApi.properties.map(([p, d]) => (
                     <tr key={p} className="border-b border-white/10 last:border-0">
                       <td className="px-4 py-2.5 font-mono text-purple-300 text-xs">{p}</td>
                       <td className="px-4 py-2.5 text-xs">{d}</td>
@@ -2371,30 +2119,17 @@ class NatsClusterAdapter implements IClusterAdapter {
               </table>
             </div>
 
-            <h3 className="text-lg font-semibold text-white mt-8 mb-3">LiveServer Options</h3>
+            <h3 className="text-lg font-semibold text-white mt-8 mb-3">{t('serverApi.liveServerOptionsTitle')}</h3>
             <div className="bg-white/5 border border-white/10 rounded-xl overflow-hidden">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-white/10">
-                    <th className="text-left px-4 py-3 text-gray-400 font-medium">Opcao</th>
-                    <th className="text-left px-4 py-3 text-gray-400 font-medium">Descricao</th>
+                    <th className="text-left px-4 py-3 text-gray-400 font-medium">{t('common.option')}</th>
+                    <th className="text-left px-4 py-3 text-gray-400 font-medium">{t('common.description')}</th>
                   </tr>
                 </thead>
                 <tbody className="text-gray-300">
-                  {[
-                    ['transport', 'Transport adapter (Elysia, Express ou Fastify) — obrigatorio'],
-                    ['componentsPath', 'Pasta para auto-discovery (gera auto-generated-components.ts)'],
-                    ['components', 'Array de classes LiveComponent para registro estatico (prod builds)'],
-                    ['wsPath', 'Endpoint WebSocket (padrao: /api/live/ws)'],
-                    ['httpPrefix', 'Prefixo das rotas HTTP de monitoramento'],
-                    ['debug', 'Ativa logs detalhados de discovery e mensagens'],
-                    ['rooms', 'Array de classes LiveRoom para registrar'],
-                    ['cluster', 'IClusterAdapter para scaling horizontal (singletons)'],
-                    ['roomPubSub', 'IRoomPubSubAdapter para rooms cross-instance'],
-                    ['allowedOrigins', 'Lista de origens permitidas (CSRF)'],
-                    ['rateLimitMaxTokens', 'Tokens maximos do rate limiter (padrao: 100)'],
-                    ['rateLimitRefillRate', 'Tokens recarregados por segundo (padrao: 10)'],
-                  ].map(([p, d]) => (
+                  {translations.serverApi.liveServerOptions.map(([p, d]) => (
                     <tr key={p} className="border-b border-white/10 last:border-0">
                       <td className="px-4 py-2.5 font-mono text-purple-300 text-xs">{p}</td>
                       <td className="px-4 py-2.5 text-xs">{d}</td>
@@ -2406,22 +2141,14 @@ class NatsClusterAdapter implements IClusterAdapter {
           </section>
 
           {/* ─── Rules ─────────────────────────────────────────────── */}
-          <section id="rules" className="scroll-mt-24 mb-16">
-            <h2 className="text-2xl font-bold text-white mb-5">Regras e Boas Praticas</h2>
+          <section id="rules" className="scroll-mt-24 mb-24">
+            <h2 className="text-2xl font-bold text-white mb-5">{t('rules.title')}</h2>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 mb-8">
               <div className="bg-emerald-500/5 border border-emerald-500/20 rounded-xl p-6">
-                <h4 className="text-emerald-300 font-semibold mb-3">SEMPRE</h4>
+                <h4 className="text-emerald-300 font-semibold mb-3">{t('rules.always')}</h4>
                 <ul className="space-y-1.5 text-xs text-gray-300">
-                  {[
-                    ['static componentName', 'igual ao nome da classe'],
-                    ['static publicActions', 'lista de acoes disponiveis ao cliente'],
-                    ['static defaultState', 'dentro da classe'],
-                    ['declare', 'para propriedades de state'],
-                    ['super.destroy()', 'ao sobrescrever destroy'],
-                    ['setState()', 'para batch (3+ props)'],
-                    ['JSON-safe', 'manter estado serializavel'],
-                  ].map(([hl, text]) => (
+                  {translations.rules.alwaysRules.map(([hl, text]) => (
                     <li key={hl} className="flex items-start gap-1.5">
                       <span className="text-emerald-400 mt-px">&#x2713;</span>
                       <span><Hl>{hl}</Hl> {text}</span>
@@ -2431,16 +2158,9 @@ class NatsClusterAdapter implements IClusterAdapter {
               </div>
 
               <div className="bg-red-500/5 border border-red-500/20 rounded-xl p-6">
-                <h4 className="text-red-300 font-semibold mb-3">NUNCA</h4>
+                <h4 className="text-red-300 font-semibold mb-3">{t('rules.never')}</h4>
                 <ul className="space-y-1.5 text-xs text-gray-300">
-                  {[
-                    'Exportar defaultState separado da classe',
-                    'Criar constructor so para chamar super()',
-                    'Esquecer static componentName',
-                    'Armazenar Functions/Dates no state',
-                    'Usar nomes reservados (id, state, ws, $room)',
-                    'Emitir eventos sem subscrever primeiro',
-                  ].map((text) => (
+                  {translations.rules.neverRules.map((text) => (
                     <li key={text} className="flex items-start gap-1.5">
                       <span className="text-red-400 mt-px">&#x2717;</span>
                       <span>{text}</span>
@@ -2450,32 +2170,24 @@ class NatsClusterAdapter implements IClusterAdapter {
               </div>
             </div>
 
-            <h3 className="text-lg font-semibold text-white mb-4">setState vs Acesso Direto</h3>
+            <h3 className="text-lg font-semibold text-white mb-4">{t('rules.setStateVsDirectTitle')}</h3>
             <div className="bg-white/5 border border-white/10 rounded-xl overflow-hidden">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-white/10">
-                    <th className="text-left px-4 py-2.5 text-gray-400 font-medium text-xs">Cenario</th>
-                    <th className="text-left px-4 py-2.5 text-gray-400 font-medium text-xs">Metodo</th>
-                    <th className="text-left px-4 py-2.5 text-gray-400 font-medium text-xs">Deltas</th>
+                    <th className="text-left px-4 py-2.5 text-gray-400 font-medium text-xs">{t('rules.comparisonHeaders.scenario')}</th>
+                    <th className="text-left px-4 py-2.5 text-gray-400 font-medium text-xs">{t('rules.comparisonHeaders.method')}</th>
+                    <th className="text-left px-4 py-2.5 text-gray-400 font-medium text-xs">{t('rules.comparisonHeaders.deltas')}</th>
                   </tr>
                 </thead>
                 <tbody className="text-gray-300 text-xs">
-                  <tr className="border-b border-white/10">
-                    <td className="px-4 py-2.5">1 propriedade</td>
-                    <td className="px-4 py-2.5"><Hl>this.count++</Hl></td>
-                    <td className="px-4 py-2.5">1</td>
-                  </tr>
-                  <tr className="border-b border-white/10">
-                    <td className="px-4 py-2.5">2-3 propriedades</td>
-                    <td className="px-4 py-2.5"><Hl>{'setState({...})'}</Hl></td>
-                    <td className="px-4 py-2.5">1</td>
-                  </tr>
-                  <tr>
-                    <td className="px-4 py-2.5">Estado anterior</td>
-                    <td className="px-4 py-2.5"><Hl>{'setState(fn)'}</Hl></td>
-                    <td className="px-4 py-2.5">1</td>
-                  </tr>
+                  {translations.rules.comparison.map((row, i) => (
+                    <tr key={i} className={i < translations.rules.comparison.length - 1 ? 'border-b border-white/10' : ''}>
+                      <td className="px-4 py-2.5">{row.scenario}</td>
+                      <td className="px-4 py-2.5"><Hl>{row.method}</Hl></td>
+                      <td className="px-4 py-2.5">{row.deltas}</td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>
@@ -2483,9 +2195,9 @@ class NatsClusterAdapter implements IClusterAdapter {
 
           {/* ─── Footer ────────────────────────────────────────────── */}
           <footer className="mt-20 pt-10 border-t border-white/10 text-center pb-10">
-            <p className="text-gray-500 text-sm">@fluxstack/live v{__FLUXSTACK_LIVE_VERSION__}</p>
+            <p className="text-gray-500 text-sm">{t('footer.version')}</p>
             <p className="text-gray-600 text-xs mt-1">
-              Veja demos interativas completas: Counter, Form, Chat, Room Chat, Auth, Upload.
+              {t('footer.demos')}
             </p>
           </footer>
 

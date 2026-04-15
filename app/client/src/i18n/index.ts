@@ -1,0 +1,5 @@
+export type { Locale } from './types'
+export type { TranslationKey } from './context'
+export { LocaleProvider, useLocale } from './context'
+export { pt } from './translations/pt'
+export { en } from './translations/en'

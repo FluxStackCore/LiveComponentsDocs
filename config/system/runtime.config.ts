@@ -3,7 +3,7 @@
  * Configs that can be reloaded without server restart
  */
 
-import { defineReactiveConfig, config } from '@core/utils/config-schema'
+import { defineReactiveConfig, config } from '@fluxstack/config'
 
 /**
  * Runtime app configuration
@@ -15,6 +15,10 @@ export const appRuntimeConfig = defineReactiveConfig({
   enableMetrics: config.boolean('ENABLE_METRICS', false),
   enableMonitoring: config.boolean('ENABLE_MONITORING', false),
   enableDebugMode: config.boolean('DEBUG', false),
+
+  // Live Component Debugger
+  // Defaults to false — opt-in via DEBUG_LIVE=true
+  debugLive: config.boolean('DEBUG_LIVE', false),
 
   // Rate limiting
   rateLimitEnabled: config.boolean('RATE_LIMIT_ENABLED', true),

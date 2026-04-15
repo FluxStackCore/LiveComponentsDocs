@@ -1,157 +1,136 @@
-import { useState, useRef, useEffect } from 'react'
-import { Outlet } from 'react-router'
-import { FaBook, FaGithub, FaMousePointer } from 'react-icons/fa'
-import { Live } from '@/core/client'
-import { LiveCursors } from '@server/live/LiveCursors'
+import { useEffect } from 'react'
+import { Link, Outlet, useLocation } from 'react-router'
+import { FaGithub } from 'react-icons/fa'
+import FluxStackLogo from '@client/src/assets/fluxstack.svg'
+import faviconSvg from '@client/src/assets/fluxstack-static.svg?raw'
+import { useThemeClock } from '../hooks/useThemeClock'
+import { useLocale } from '../i18n'
 
+const navItems = [
+  { to: '/', label: 'Docs' },
+  { to: '/home', label: 'Demos' },
+  { to: '/api-test', label: 'API' },
+]
 
-function CursorOverlay() {
-  const cursors = Live.use(LiveCursors, {
-    room: 'global-cursors',
-    persistState: false,
-  })
-
-  const lastSent = useRef(0)
-  const connectedRef = useRef(cursors.$connected)
-  connectedRef.current = cursors.$connected
-
-  const cursorsRef = useRef(cursors)
-  cursorsRef.current = cursors
-
-  // Track last known client (viewport) mouse position
-  const lastClientPos = useRef({ x: 0, y: 0 })
-
-  const [scrollY, setScrollY] = useState(window.scrollY)
-
-  useEffect(() => {
-    const sendPosition = (pageX: number, pageY: number) => {
-      if (!connectedRef.current) return
-      const now = Date.now()
-      if (now - lastSent.current < 33) return
-      lastSent.current = now
-      cursorsRef.current.move({ x: pageX, y: pageY })
-    }
-
-    const handleMouseMove = (e: MouseEvent) => {
-      lastClientPos.current = { x: e.clientX, y: e.clientY }
-      sendPosition(e.pageX, e.pageY)
-    }
-
-    const handleScroll = () => {
-      setScrollY(window.scrollY)
-      // Recalculate absolute page position from last known viewport mouse pos + new scroll
-      const pageX = lastClientPos.current.x + window.scrollX
-      const pageY = lastClientPos.current.y + window.scrollY
-      // Force send by resetting throttle
-      lastSent.current = 0
-      sendPosition(pageX, pageY)
-    }
-
-    window.addEventListener('mousemove', handleMouseMove)
-    window.addEventListener('scroll', handleScroll, { passive: true })
-    return () => {
-      window.removeEventListener('mousemove', handleMouseMove)
-      window.removeEventListener('scroll', handleScroll)
-    }
-  }, [])
-
-  const otherCursors = Object.entries(cursors.$state.cursors || {})
-
-  return (
-    <div className="fixed inset-0 z-50 pointer-events-none">
-      {/* Other cursors — convert absolute page coords to viewport coords */}
-      {otherCursors.map(([userId, cursor]) => {
-        const viewportX = cursor.x
-        const viewportY = cursor.y - scrollY
-
-        return (
-          <div
-            key={userId}
-            className="absolute transition-all duration-75 ease-out"
-            style={{
-              left: `${viewportX}px`,
-              top: `${viewportY}px`,
-              transform: 'translate(-2px, -2px)',
-            }}
-          >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" className="drop-shadow-lg">
-              <path
-                d="M5 3L19 12L12 13.5L9 20L5 3Z"
-                fill={cursor.color}
-                stroke="white"
-                strokeWidth="1.5"
-                strokeLinejoin="round"
-              />
-            </svg>
-            <div
-              className="absolute left-4 top-4 px-1.5 py-0.5 rounded text-[10px] font-semibold text-white whitespace-nowrap shadow-lg"
-              style={{ backgroundColor: cursor.color }}
-            >
-              {cursor.name}
-            </div>
-          </div>
-        )
-      })}
-
-      {/* Connected users count */}
-      {otherCursors.length > 0 && (
-        <div className="fixed bottom-4 right-4 flex items-center gap-2 px-3 py-1.5 bg-slate-900/80 backdrop-blur-sm border border-white/10 rounded-full text-xs text-gray-300 pointer-events-none">
-          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-          {otherCursors.length} cursor{otherCursors.length !== 1 ? 'es' : ''} online
-        </div>
-      )}
-    </div>
-  )
-}
+// Cache favicon blob URLs by hue to avoid recreating blobs on every navigation.
+// Limited to MAX_FAVICON_CACHE entries; old blob URLs are revoked to prevent leaks.
+const MAX_FAVICON_CACHE = 20
+const faviconUrlCache = new Map<string, string>()
 
 export function AppLayout() {
-  const [cursorsEnabled, setCursorsEnabled] = useState(false)
+  const location = useLocation()
+  const theme = useThemeClock()
+  const { locale, setLocale } = useLocale()
+
+  useEffect(() => {
+    const current = navItems.find(item => item.to === location.pathname)
+    document.title = current ? `${current.label} - FluxStack` : 'FluxStack'
+
+    // Dynamic favicon with hue-rotate based on theme clock
+    const hue = `${Math.round(theme.baseHue - 270)}deg`
+    let url = faviconUrlCache.get(hue)
+    if (!url) {
+      // Evict oldest entry if cache is full, revoking blob URL to free memory
+      if (faviconUrlCache.size >= MAX_FAVICON_CACHE) {
+        const oldestKey = faviconUrlCache.keys().next().value!
+        const oldestUrl = faviconUrlCache.get(oldestKey)!
+        URL.revokeObjectURL(oldestUrl)
+        faviconUrlCache.delete(oldestKey)
+      }
+      const colored = faviconSvg.replace(
+        '<svg ',
+        `<svg style="filter: hue-rotate(${hue})" `
+      )
+      const blob = new Blob([colored], { type: 'image/svg+xml' })
+      url = URL.createObjectURL(blob)
+      faviconUrlCache.set(hue, url)
+    }
+    let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
+    if (!link) {
+      link = document.createElement('link')
+      link.rel = 'icon'
+      document.head.appendChild(link)
+    }
+    link.type = 'image/svg+xml'
+    link.href = url
+  }, [location.pathname, theme.baseHue])
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-purple-900 to-slate-900">
-      {cursorsEnabled && <CursorOverlay />}
+    <div className="min-h-screen text-white flex flex-col bg-[#08080f]">
+      <header className="sticky top-0 z-50 backdrop-blur-xl bg-[#08080f]/90 border-b border-white/[0.06] h-14">
+        <div className="h-full max-w-[1800px] mx-auto px-4 sm:px-6 flex items-center justify-between">
+          {/* Left: Logo + Nav */}
+          <div className="flex items-center gap-6">
+            <Link to="/" className="flex items-center gap-2.5 font-semibold">
+              <img
+                src={FluxStackLogo}
+                alt="FluxStack"
+                className="w-7 h-7"
+                style={{
+                  filter: `hue-rotate(${theme.baseHue - 270}deg) drop-shadow(0 0 6px ${theme.primaryGlow})`,
+                }}
+              />
+              <span className="text-sm font-bold tracking-wide bg-clip-text text-transparent" style={{ backgroundImage: theme.gradientPrimary }}>
+                FluxStack
+              </span>
+              <span className="text-[10px] font-mono text-gray-600 ml-0.5">v0.8.0</span>
+            </Link>
 
-      <header className="sticky top-0 z-10 backdrop-blur-md bg-slate-900/60 border-b border-white/10">
-        <div className="container mx-auto px-6 py-4 flex items-center justify-between gap-4">
-          <div className="text-white font-semibold tracking-wide">
-            FluxStack
+            <div className="hidden sm:flex items-center h-full">
+              <div className="h-4 w-px bg-white/[0.08] mr-4" />
+              <nav className="flex items-center gap-1">
+                {navItems.map((item) => {
+                  const active = location.pathname === item.to
+                  return (
+                    <Link
+                      key={item.to}
+                      to={item.to}
+                      className={`px-3 py-1.5 rounded-md text-xs font-medium transition-all ${
+                        active
+                          ? 'text-white bg-white/[0.08]'
+                          : 'text-gray-500 hover:text-gray-300 hover:bg-white/[0.04]'
+                      }`}
+                    >
+                      {item.label}
+                    </Link>
+                  )
+                })}
+              </nav>
+            </div>
           </div>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => setCursorsEnabled(!cursorsEnabled)}
-              className={`inline-flex items-center gap-2 px-3 py-1.5 border rounded-lg text-sm transition-all ${
-                cursorsEnabled
-                  ? 'bg-purple-500/20 border-purple-500/40 text-purple-200 hover:bg-purple-500/30'
-                  : 'bg-white/10 border-white/20 text-white hover:bg-white/20'
-              }`}
-              title={cursorsEnabled ? 'Desativar Live Cursors' : 'Ativar Live Cursors'}
-            >
-              <FaMousePointer />
-              Cursors
-            </button>
+
+          {/* Right: Links */}
+          <div className="flex items-center gap-1">
             <a
               href="/swagger"
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 px-3 py-1.5 bg-white/10 border border-white/20 text-white rounded-lg text-sm hover:bg-white/20 transition-all"
+              className="px-2.5 py-1.5 text-[11px] font-mono text-gray-500 hover:text-gray-300 hover:bg-white/[0.04] rounded-md transition-all"
             >
-              <FaBook />
-              Docs
+              /swagger
             </a>
+            <button
+              onClick={() => setLocale(locale === 'pt' ? 'en' : 'pt')}
+              className="px-2 py-1.5 text-[11px] font-mono text-gray-500 hover:text-gray-300 hover:bg-white/[0.04] rounded-md transition-all border border-white/[0.06]"
+              title={locale === 'pt' ? 'Switch to English' : 'Mudar para Portugues'}
+            >
+              {locale === 'pt' ? 'EN' : 'PT'}
+            </button>
             <a
-              href="https://github.com/MarcosBrendonDePaula/FluxStack"
+              href="https://github.com/FluxStackCore/fluxstack-live"
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 px-3 py-1.5 bg-white/10 border border-white/20 text-white rounded-lg text-sm hover:bg-white/20 transition-all"
+              className="p-2 text-gray-500 hover:text-gray-300 hover:bg-white/[0.04] rounded-md transition-all"
             >
-              <FaGithub />
-              GitHub
+              <FaGithub size={14} />
             </a>
           </div>
         </div>
       </header>
 
-      <Outlet />
+      <main className="flex-1">
+        <Outlet />
+      </main>
     </div>
   )
 }

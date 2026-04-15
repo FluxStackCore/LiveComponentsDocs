@@ -1,6 +1,6 @@
 # Documentation Maintenance Guide
 
-**Version:** 1.11.0 | **Updated:** 2025-02-08
+**Version:** 1.19.0 | **Updated:** 2026-04-14
 
 ## Quick Facts
 
@@ -119,7 +119,6 @@ LLMD/
 │   ├── routes-eden.md
 │   ├── controllers.md
 │   ├── live-components.md
-│   ├── live-cluster.md
 │   └── plugins-external.md
 ├── patterns/
 │   ├── project-structure.md

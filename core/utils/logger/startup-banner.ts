@@ -22,6 +22,17 @@ export interface StartupInfo {
   viteEmbedded?: boolean // true when Vite runs programmatically with backend
   swaggerPath?: string
   liveComponents?: string[]
+  /**
+   * List of registered plugins to display. If omitted, falls back to
+   * the legacy `globalThis.__fluxstackPlugins` convention for backwards
+   * compatibility with plugins that still push themselves there.
+   *
+   * Prefer passing this explicitly — read it from the PluginRegistry
+   * (`framework.getPluginRegistry().getAll()`) so the banner reflects
+   * exactly what's in the registry, not what each plugin manually
+   * decided to advertise.
+   */
+  plugins?: Array<{ name: string }>
 }
 
 /**
@@ -43,8 +54,14 @@ export function displayStartupBanner(info: StartupInfo): void {
   const displayHost = host === '0.0.0.0' ? 'localhost' : host
   const serverUrl = `http://${displayHost}:${port}`
 
-  // Simple ready message with URL
-  console.log(chalk.green('\nServer ready!') + chalk.gray(` Environment: ${environment}${viteEmbedded ? ' | Vite: embedded' : ''}`))
+  // Simple ready message with URL.
+  // "Vite: embedded" only makes sense in development, where the vite
+  // plugin actually runs the Vite dev server. In production, the same
+  // plugin acts as a static-file fallback (serving the compiled
+  // dist/client bundle), so the "Vite: embedded" label is misleading.
+  const isDev = environment === 'development'
+  const viteLabel = viteEmbedded && isDev ? ' | Vite: embedded' : ''
+  console.log(chalk.green('\nServer ready!') + chalk.gray(` Environment: ${environment}${viteLabel}`))
   console.log(chalk.cyan(`  → ${serverUrl}`))
 
   // Display Live Components
@@ -52,10 +69,15 @@ export function displayStartupBanner(info: StartupInfo): void {
     console.log(chalk.gray(`  Live Components (${liveComponents.length}): `) + chalk.yellow(liveComponents.join(', ')))
   }
 
-  // Display plugins in compact format
-  const plugins = (global as any).__fluxstackPlugins || []
+  // Display plugins in compact format. Prefer the explicit list from
+  // info.plugins (read from the PluginRegistry); fall back to the
+  // legacy global convention if the caller didn't pass anything.
+  const plugins =
+    info.plugins ??
+    (((globalThis as Record<string, unknown>).__fluxstackPlugins ||
+      []) as Array<{ name: string }>)
   if (plugins.length > 0) {
-    const pluginList = plugins.map((p: any) => p.name).join(', ')
+    const pluginList = plugins.map((p) => p.name).join(', ')
     console.log(chalk.gray(`  Plugins (${plugins.length}): `) + chalk.magenta(pluginList))
   }
 

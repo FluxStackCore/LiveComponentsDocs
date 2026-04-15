@@ -1,6 +1,7 @@
 import type { Generator } from "./index"
 import type { GeneratorContext, GeneratorOptions, Template } from "./types"
 import { templateEngine } from "./template-engine"
+import { buildLogger } from "@core/utils/build-logger"
 
 export class RouteGenerator implements Generator {
   name = 'route'
@@ -16,9 +17,9 @@ export class RouteGenerator implements Generator {
     const files = await templateEngine.processTemplate(template, context, options)
     
     if (options.dryRun) {
-      console.log(`\n📋 Would generate route '${options.name}':\n`)
+      buildLogger.info(`\n📋 Would generate route '${options.name}':\n`)
       for (const file of files) {
-        console.log(`${file.action === 'create' ? '📄' : '✏️'} ${file.path}`)
+        buildLogger.info(`${file.action === 'create' ? '📄' : '✏️'} ${file.path}`)
       }
       return
     }
@@ -30,7 +31,7 @@ export class RouteGenerator implements Generator {
       await template.hooks.afterGenerate(context, options, filePaths)
     }
 
-    console.log(`\n✅ Generated route '${options.name}' with ${files.length} files`)
+    buildLogger.success(`Generated route '${options.name}' with ${files.length} files`)
   }
 
   private getTemplate(templateName?: string): Template {
@@ -163,7 +164,7 @@ export const {{camelName}}Routes = new Elysia({ prefix: '/api/{{kebabName}}s' })
   })
   .get('/search', async ({ query }) => {
     // Assuming controller has a search method
-    return await (controller as any).search({ query })
+    return await (controller as Record<string, Function>).search({ query })
   }, {
     query: t.Object({
       q: t.String({
@@ -476,7 +477,7 @@ import { UnauthorizedError } from '@core/utils/errors'
 import { logger } from '@core/utils/logger'
 
 // JWT verification function (implement based on your JWT library)
-async function verifyJWT(token: string): Promise<any> {
+async function verifyJWT(token: string): Promise<Record<string, unknown>> {
   // TODO: Implement JWT verification
   // This is a placeholder - replace with actual JWT verification
   if (!token || token === 'invalid') {
@@ -507,7 +508,7 @@ export async function authMiddleware(context: Context) {
     const user = await verifyJWT(token)
     
     // Add user to context for use in route handlers
-    ;(context as any).user = user
+    ;(context as { user?: unknown }).user = user
     
     logger.debug('User authenticated', { userId: user.userId })
     

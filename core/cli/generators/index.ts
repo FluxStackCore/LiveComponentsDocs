@@ -5,6 +5,7 @@ import { ComponentGenerator } from "./component"
 import { ServiceGenerator } from "./service"
 import { PluginGenerator } from "./plugin"
 import type { GeneratorContext, GeneratorOptions } from "./types"
+import { buildLogger } from "@core/utils/build-logger"
 
 export interface Generator {
   name: string
@@ -106,14 +107,15 @@ export const generateCommand: CliCommand = {
     }
   ],
   handler: async (args, options, context) => {
-    const [type, name] = args
-    
+    const type = args[0] as string
+    const name = args[1] as string
+
     const generator = generatorRegistry.get(type)
     if (!generator) {
-      console.error(`❌ Unknown generator type: ${type}`)
-      console.log('\nAvailable generators:')
+      buildLogger.error(`Unknown generator type: ${type}`)
+      buildLogger.info('\nAvailable generators:')
       for (const gen of generatorRegistry.getAll()) {
-        console.log(`  ${gen.name.padEnd(12)} ${gen.description}`)
+        buildLogger.info(`  ${gen.name.padEnd(12)} ${gen.description}`)
       }
       return
     }
@@ -127,20 +129,20 @@ export const generateCommand: CliCommand = {
 
     const generatorOptions: GeneratorOptions = {
       name,
-      path: options.path,
-      template: options.template,
-      force: options.force,
-      dryRun: options['dry-run']
+      path: options.path as string | undefined,
+      template: options.template as string | undefined,
+      force: options.force as boolean | undefined,
+      dryRun: options['dry-run'] as boolean | undefined
     }
 
     try {
       await generator.generate(generatorContext, generatorOptions)
       
       if (!options['dry-run']) {
-        console.log(`✅ Successfully generated ${type}: ${name}`)
+        buildLogger.success(`Successfully generated ${type}: ${name}`)
       }
     } catch (error) {
-      console.error(`❌ Failed to generate ${type}:`, error instanceof Error ? error.message : String(error))
+      buildLogger.error(`Failed to generate ${type}: ${error instanceof Error ? error.message : String(error)}`)
       throw error
     }
   }

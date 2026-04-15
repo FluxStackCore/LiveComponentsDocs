@@ -1,129 +1,141 @@
-# FluxStack Live Components - Interactive Documentation
+# LiveComponentsDocs
 
-Interactive documentation and playground for **FluxStack Live Components** — server-side reactive components synchronized in real-time via WebSocket.
+⚡ **FluxStack Application** - Modern full-stack TypeScript framework
 
-## What are Live Components?
-
-Live Components are React components whose **state lives on the server**. When the state changes server-side, it automatically synchronizes with the frontend via WebSocket. The frontend renders the received state and sends actions back to the server.
-
-Inspired by **Laravel Livewire** and **Phoenix LiveView**.
-
-## Features Covered
-
-- **Server-Side State** — State managed on the server with automatic sync
-- **Reactive Proxy** — Direct property mutation (`this.count++`) auto-syncs
-- **Room Events** — Multi-user real-time synchronization
-- **Form Binding** — `$field()` helper for form state management
-- **Server Tasks** — Background tasks with `setInterval` (clock example)
-- **Live Cursors** — Real-time mouse cursor sharing across users
-- **State Signing** — HMAC-SHA256 signed state with rehydration on reconnect
-- **Persistence** — Automatic localStorage persistence with signature validation
-
-## Live Demos
-
-The documentation includes interactive demos you can try directly:
-
-| Demo | Description |
-|------|-------------|
-| **Counter** | Increment/decrement with server-side state |
-| **Shared Counter** | Two instances in the same room syncing in real-time |
-| **Form** | `$field()` binding with blur/change/debounce strategies |
-| **Server Clock** | `setInterval` running on the server, pushing time every second |
-| **Live Cursors** | See everyone's mouse cursor in real-time (toggle via navbar) |
-
-## Getting Started
+## 🚀 Getting Started
 
 ```bash
-# Install dependencies
-bun install
-
-# Start development (backend + frontend)
+# Start development
 bun run dev
+
+# Build for production  
+bun run build
+
+# Start production server
+bun run start
 ```
 
-- **Frontend**: http://localhost:5173
-- **Backend**: http://localhost:3000
-- **Swagger**: http://localhost:3000/swagger
-
-## Project Structure
+## 📁 Project Structure
 
 ```
 LiveComponentsDocs/
-├── app/
-│   ├── server/
-│   │   └── live/              # Server-side Live Components
-│   │       ├── LiveCounter.ts
-│   │       ├── LiveLocalCounter.ts
-│   │       ├── LiveForm.ts
-│   │       ├── LiveClock.ts
-│   │       └── LiveCursors.ts
-│   ├── client/
-│   │   └── src/
-│   │       ├── pages/
-│   │       │   └── LiveDocsPage.tsx   # Main documentation page
-│   │       ├── live/                   # Client-side demo components
-│   │       │   ├── CounterDemo.tsx
-│   │       │   ├── ClockDemo.tsx
-│   │       │   └── CursorsDemo.tsx
-│   │       └── components/
-│   │           └── AppLayout.tsx       # Layout with cursor overlay
-│   └── shared/
-├── core/                      # FluxStack framework (read-only)
-├── config/                    # App configuration
-└── LLMD/                      # LLM-optimized documentation
+├── core/          # FluxStack framework (don't modify)
+├── app/           # Your application code
+│   ├── server/    # Backend API routes
+│   ├── client/    # Frontend React app
+│   └── shared/    # Shared types and utilities
+└── package.json
 ```
 
-## Tech Stack
+## 🔥 Features
 
-- **Runtime**: [Bun](https://bun.sh) >= 1.2.0
-- **Backend**: [Elysia.js](https://elysiajs.com) 1.4.6
-- **Frontend**: [React](https://react.dev) 19 + [Vite](https://vite.dev) 7
-- **Styling**: [Tailwind CSS](https://tailwindcss.com) 4
-- **Diagrams**: [Mermaid.js](https://mermaid.js.org) (architecture & flow diagrams)
-- **Type Safety**: TypeScript 5.8 + Eden Treaty
+- **⚡ Bun Runtime** - 3x faster than Node.js
+- **🔒 Full Type Safety** - Eden Treaty + TypeScript
+- **🎨 Modern UI** - React 19 + Tailwind CSS v4
+- **📋 Auto Documentation** - Swagger UI generated
+- **🔄 Hot Reload** - Backend + Frontend
+- **🔌 Plugin System** - Extensible with custom plugins
 
-## Quick Example
+## 🔌 Adding Plugins
 
-**Server** (`app/server/live/LiveCounter.ts`):
+Plugins are registered **explicitly** via `framework.use()` in
+`app/server/index.ts`. There is no auto-discovery — every plugin you
+want enabled must be imported and passed to `.use()`. This is the
+only registration path: dev mode and production bundles behave identically.
+
+### Built-in Plugins
+
+FluxStack ships with several built-in plugins:
 
 ```typescript
-import { LiveComponent } from '@core/types/types'
+// app/server/index.ts
+import { FluxStackFramework } from "@core/server"
+import { vitePlugin } from "@core/plugins/built-in/vite"
+import { swaggerPlugin } from "@core/plugins/built-in/swagger"
+import { liveComponentsPlugin } from "@core/server/live"
 
-export class LiveCounter extends LiveComponent<typeof LiveCounter.defaultState> {
-  static componentName = 'LiveCounter'
-  static defaultState = { count: 0 }
-
-  declare count: number
-
-  async increment() {
-    this.count++ // Auto-sync via Proxy!
-    return { success: true }
-  }
-}
+const framework = new FluxStackFramework()
+  .use(swaggerPlugin)
+  .use(liveComponentsPlugin)
+  .use(vitePlugin)
 ```
 
-**Client** (`app/client/src/live/CounterDemo.tsx`):
+### Using an npm Plugin
 
-```tsx
-import { Live } from '@/core/client'
-import { LiveCounter } from '@server/live/LiveCounter'
+Install the package, import it, and register via `.use()`:
 
-export function CounterDemo() {
-  const counter = Live.use(LiveCounter)
+```typescript
+// app/server/index.ts
+import { csrfProtectionPlugin } from "@fluxstack/plugin-csrf-protection"
 
-  return (
-    <div>
-      <p>{counter.$state.count}</p>
-      <button onClick={() => counter.increment()}>+</button>
-    </div>
-  )
-}
+framework.use(csrfProtectionPlugin)
 ```
 
-## Links
+### Writing Your Own Plugin
 
-- [FluxStack Framework](https://github.com/MarcosBrendonDePaula/FluxStack)
+A plugin is a **plain object** implementing the `Plugin` interface
+from `@fluxstack/plugin-kit`. NOT a class — just an object with hook
+functions as fields.
+
+```typescript
+// plugins/my-plugin/index.ts
+import type { Plugin, PluginContext, RequestContext } from "@fluxstack/plugin-kit"
+
+export const myPlugin: Plugin = {
+  name: 'my-plugin',
+  version: '1.0.0',
+
+  // Runs once during framework.start() — use this to initialize
+  // resources, mount Elysia routes via context.app, register client
+  // hooks, etc.
+  setup: async (ctx: PluginContext) => {
+    ctx.logger.info('[my-plugin] initialized')
+  },
+
+  // Runs before every request is routed
+  onBeforeRoute: async (ctx: RequestContext) => {
+    // e.g. inspect ctx.path, reject with ctx.handled = true, etc.
+  },
+
+  // Runs if a handler throws
+  onError: async (ctx) => {
+    ctx.logger?.error('[my-plugin] handler failed', ctx.error)
+  },
+}
+
+export default myPlugin
+```
+
+Then register it:
+
+```typescript
+// app/server/index.ts
+import { myPlugin } from '../../plugins/my-plugin'
+
+framework.use(myPlugin)
+```
+
+### Available Plugin Hooks
+
+| Hook | When it fires |
+|---|---|
+| `setup` | Once during `framework.start()`, before routes handle requests |
+| `onBeforeServerStart` / `onServerStart` / `onAfterServerStart` | Server lifecycle |
+| `onRequest` | Every incoming request, before routing |
+| `onBeforeRoute` / `onAfterRoute` | Around route matching |
+| `onBeforeResponse` / `onResponse` | Around response delivery |
+| `onRequestValidation` | Request validation step (used by CSRF protection, auth guards, etc.) |
+| `onError` | Uncaught errors in handlers |
+| `onBuild` / `onBuildComplete` | Build pipeline |
+
+See `LLMD/reference/plugin-hooks.md` for full hook signatures.
+
+## 📖 Learn More
+
+- **LLM Documentation**: Check `LLMD/INDEX.md` for AI-optimized docs
+- **Plugin Guide**: Check `LLMD/resources/plugins-external.md`
+- **FluxStack Docs**: Visit the [FluxStack Repository](https://github.com/MarcosBrendonDePaula/FluxStack)
 
 ---
 
-Built with [FluxStack](https://github.com/MarcosBrendonDePaula/FluxStack)
+Built with ❤️ using FluxStack

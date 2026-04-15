@@ -5,6 +5,7 @@
 
 import type { CLICommand } from '../command-registry'
 import { serverConfig, clientConfig } from '@config'
+import { buildLogger } from '@core/utils/build-logger'
 
 export const devCommand: CLICommand = {
   name: 'dev',
@@ -53,7 +54,7 @@ export const devCommand: CLICommand = {
     const backendOnly = options['backend-only'] === true
 
     if (frontendOnly && backendOnly) {
-      console.error('❌ Cannot use --frontend-only and --backend-only together')
+      buildLogger.error('❌ Cannot use --frontend-only and --backend-only together')
       process.exit(1)
     }
 
@@ -67,21 +68,21 @@ export const devCommand: CLICommand = {
 
     const fluxstackMode = backendOnly ? 'backend-only' : 'full-stack'
 
-    console.log(`⚡ Starting ${mode} development server...`)
+    buildLogger.info(`⚡ Starting ${mode} development server...`)
 
     const devProcess = spawn("bun", ["--watch", entryPoint], {
       stdio: "inherit",
       cwd: process.cwd(),
       env: {
         ...process.env,
-        FRONTEND_PORT: options['frontend-port'].toString(),
-        BACKEND_PORT: options.port.toString(),
+        FRONTEND_PORT: String(options['frontend-port']),
+        BACKEND_PORT: String(options.port),
         FLUXSTACK_MODE: fluxstackMode
       }
     })
 
     process.on('SIGINT', () => {
-      console.log('\n🛑 Shutting down gracefully...')
+      buildLogger.info('\n🛑 Shutting down gracefully...')
       devProcess.kill('SIGTERM')
       setTimeout(() => {
         devProcess.kill('SIGKILL')

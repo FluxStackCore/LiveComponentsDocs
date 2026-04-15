@@ -2,7 +2,7 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { resolve } from 'path'
-import { existsSync, readFileSync } from 'fs'
+import { existsSync } from 'fs'
 import { clientConfig } from './config/system/client.config'
 import { fluxstackVitePlugins } from './core/build/vite-plugins'
 
@@ -15,14 +15,6 @@ const rootDir = import.meta.dirname
 // In CI or when the sibling repo doesn't exist, resolve from node_modules.
 const liveMonorepoRoot = resolve(rootDir, '../fluxstack-live/packages')
 const hasLocalLiveMonorepo = existsSync(resolve(liveMonorepoRoot, 'core/src/index.ts'))
-
-// Read @fluxstack/live version from package.json for build-time injection
-const liveCorePkgPath = hasLocalLiveMonorepo
-  ? resolve(liveMonorepoRoot, 'core/package.json')
-  : resolve(rootDir, 'node_modules/@fluxstack/live/package.json')
-const liveVersion: string = existsSync(liveCorePkgPath)
-  ? JSON.parse(readFileSync(liveCorePkgPath, 'utf-8')).version
-  : '0.0.0'
 
 const liveAliases: Record<string, string> = hasLocalLiveMonorepo
   ? {
@@ -44,10 +36,6 @@ export default defineConfig({
   root: resolve(rootDir, 'app/client'),
 
   // Aliases são lidos do tsconfig.json pelo plugin vite-tsconfig-paths
-
-  define: {
-    __FLUXSTACK_LIVE_VERSION__: JSON.stringify(liveVersion),
-  },
 
   resolve: {
     dedupe: ['react', 'react-dom', 'react/jsx-runtime'],
@@ -81,6 +69,19 @@ export default defineConfig({
       host: clientConfig.vite.host,
       port: clientConfig.vite.port,
       clientPort: clientConfig.vite.port
+    },
+
+    proxy: {
+      '/api/': {
+        target: 'http://localhost:3000',
+        changeOrigin: true,
+        // WebSocket goes directly to port 3000 (configured in App.tsx)
+        // to avoid Vite proxy overhead and HMR contention
+      },
+      '/swagger': {
+        target: 'http://localhost:3000',
+        changeOrigin: true,
+      },
     }
   },
 

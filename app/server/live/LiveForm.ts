@@ -7,7 +7,7 @@ import type { FormDemo as _Client } from '@client/src/live/FormDemo'
 
 export class LiveForm extends LiveComponent<typeof LiveForm.defaultState> {
   static componentName = 'LiveForm'
-  static publicActions = ['submit', 'reset', 'validate'] as const
+  static publicActions = ['submit', 'reset', 'validate', 'setValue'] as const
   static defaultState = {
     name: '',
     email: '',
@@ -23,7 +23,7 @@ export class LiveForm extends LiveComponent<typeof LiveForm.defaultState> {
       throw new Error('Nome e email são obrigatórios')
     }
 
-    console.log(`📝 Form submitted:`, { name, email, message })
+    if (process.env.NODE_ENV !== 'production') console.log(`📝 Form submitted:`, { name, email, message })
 
     this.setState({
       submitted: true,

@@ -9,7 +9,7 @@ export function FormDemo() {
   // Sucesso
   if (form.submitted) {
     return (
-      <div className="p-6 bg-green-500/20 border border-green-500/30 rounded-xl text-center">
+      <div className="p-4 sm:p-6 bg-green-500/20 border border-green-500/30 rounded-xl text-center w-full max-w-xl mx-auto">
         <div className="text-4xl mb-3">✅</div>
         <h2 className="text-xl font-bold text-white mb-2">Enviado!</h2>
         <p className="text-gray-300">Obrigado, <span className="text-green-400">{form.name}</span>!</p>
@@ -18,7 +18,7 @@ export function FormDemo() {
         </p>
         <button
           onClick={() => form.reset()}
-          className="mt-4 px-4 py-2 bg-green-500 text-white rounded-lg hover:bg-green-600 transition-all"
+          className="mt-4 btn-theme"
         >
           Novo Formulário
         </button>
@@ -27,7 +27,7 @@ export function FormDemo() {
   }
 
   return (
-    <div className="p-6 bg-white/10 backdrop-blur-sm border border-white/20 rounded-xl">
+    <div className="p-4 sm:p-6 bg-white/10 backdrop-blur-sm border border-white/20 rounded-xl w-full max-w-xl mx-auto">
       <div className="flex items-center justify-between mb-6">
         <h2 className="text-xl font-bold text-white">Live Form</h2>
         <span className={`px-3 py-1 rounded-full text-xs ${
@@ -41,12 +41,12 @@ export function FormDemo() {
         {/* Nome - sync on blur */}
         <div>
           <label className="block text-gray-300 text-sm mb-1">
-            Nome <span className="text-purple-400 text-xs">(sync: blur)</span>
+            Nome <span className="text-theme text-xs">(sync: blur)</span>
           </label>
           <input
             {...form.$field('name', { syncOn: 'blur' })}
             placeholder="Seu nome"
-            className="w-full px-4 py-3 bg-white/5 border border-white/20 rounded-lg text-white placeholder-gray-500 focus:border-purple-500 focus:outline-none"
+            className="w-full input-theme"
           />
         </div>
 
@@ -59,7 +59,7 @@ export function FormDemo() {
             {...form.$field('email', { syncOn: 'change', debounce: 500 })}
             type="email"
             placeholder="seu@email.com"
-            className="w-full px-4 py-3 bg-white/5 border border-white/20 rounded-lg text-white placeholder-gray-500 focus:border-purple-500 focus:outline-none"
+            className="w-full input-theme"
           />
         </div>
 
@@ -72,7 +72,7 @@ export function FormDemo() {
             {...form.$field('message', { syncOn: 'blur' })}
             rows={3}
             placeholder="Sua mensagem..."
-            className="w-full px-4 py-3 bg-white/5 border border-white/20 rounded-lg text-white placeholder-gray-500 focus:border-purple-500 focus:outline-none resize-none"
+            className="w-full input-theme resize-none"
           />
         </div>
 
@@ -87,14 +87,14 @@ export function FormDemo() {
                 alert(err.message || 'Erro ao enviar')
               }
             }}
-            disabled={!form.$connected}
-            className="flex-1 px-4 py-3 bg-gradient-to-r from-purple-500 to-pink-500 text-white rounded-lg font-medium hover:shadow-lg hover:shadow-purple-500/30 transition-all disabled:opacity-50"
+            disabled={!form.$connected || form.$loading}
+            className="flex-1 px-4 py-3 bg-theme-gradient text-white rounded-lg font-medium hover:shadow-theme transition-all disabled:opacity-50"
           >
             {form.$loading ? 'Enviando...' : 'Enviar'}
           </button>
           <button
             onClick={() => form.reset()}
-            className="px-4 py-3 bg-gray-600 text-white rounded-lg hover:bg-gray-500 transition-all"
+            className="px-4 py-3 btn-theme-ghost"
           >
             Limpar
           </button>
@@ -103,7 +103,7 @@ export function FormDemo() {
 
       {/* Legenda */}
       <div className="mt-4 p-3 bg-white/5 rounded-lg text-xs text-gray-400 space-y-1">
-        <p><span className="text-purple-400">blur:</span> Sincroniza ao sair do campo</p>
+        <p><span className="text-theme">blur:</span> Sincroniza ao sair do campo</p>
         <p><span className="text-blue-400">500ms:</span> Sincroniza 500ms após parar de digitar</p>
       </div>
 

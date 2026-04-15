@@ -1,6 +1,7 @@
 import type { Generator } from "./index"
 import type { GeneratorContext, GeneratorOptions, Template } from "./types"
 import { templateEngine } from "./template-engine"
+import { buildLogger } from "@core/utils/build-logger"
 
 export class ControllerGenerator implements Generator {
   name = 'controller'
@@ -17,9 +18,9 @@ export class ControllerGenerator implements Generator {
     const files = await templateEngine.processTemplate(template, context, options)
     
     if (options.dryRun) {
-      console.log(`\n📋 Would generate controller '${options.name}':\n`)
+      buildLogger.info(`\n📋 Would generate controller '${options.name}':\n`)
       for (const file of files) {
-        console.log(`${file.action === 'create' ? '📄' : '✏️'} ${file.path}`)
+        buildLogger.info(`${file.action === 'create' ? '📄' : '✏️'} ${file.path}`)
       }
       return
     }
@@ -32,7 +33,7 @@ export class ControllerGenerator implements Generator {
       await template.hooks.afterGenerate(context, options, filePaths)
     }
 
-    console.log(`\n✅ Generated controller '${options.name}' with ${files.length} files`)
+    buildLogger.success(`Generated controller '${options.name}' with ${files.length} files`)
   }
 
   private getTemplate(templateName?: string): Template {
@@ -121,10 +122,10 @@ export class {{pascalName}}Controller {
     }
   }
 
-  async create({ body }: { body: any }) {
+  async create({ body }: { body: Record<string, unknown> }) {
     try {
       const {{camelName}} = await this.service.create(body)
-      
+
       return {
         success: true,
         data: {{camelName}},
@@ -138,7 +139,7 @@ export class {{pascalName}}Controller {
     }
   }
 
-  async update({ params, body }: { params: { id: string }, body: any }) {
+  async update({ params, body }: { params: { id: string }, body: Record<string, unknown> }) {
     try {
       const {{camelName}} = await this.service.update(params.id, body)
       
@@ -265,7 +266,7 @@ export class {{pascalName}}Controller {
     }
   }
 
-  async create({ body }: { body: any }) {
+  async create({ body }: { body: Record<string, unknown> }) {
     // TODO: Implement create logic
     return {
       success: true,
@@ -274,7 +275,7 @@ export class {{pascalName}}Controller {
     }
   }
 
-  async update({ params, body }: { params: { id: string }, body: any }) {
+  async update({ params, body }: { params: { id: string }, body: Record<string, unknown> }) {
     // TODO: Implement update logic
     return {
       success: true,

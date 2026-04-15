@@ -12,8 +12,8 @@ import type {
   LiveAuthProvider,
   LiveAuthCredentials,
   LiveAuthContext,
-} from '@core/server/live'
-import { AuthenticatedContext } from '@core/server/live'
+} from '@fluxstack/live'
+import { AuthenticatedContext } from '@fluxstack/live'
 
 interface DevUser {
   id: string

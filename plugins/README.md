@@ -1,106 +1,136 @@
 # Plugins
 
-This folder is for your custom FluxStack plugins.
+This folder is where your **custom project-local plugins** live.
+External npm plugins (e.g. `@fluxstack/plugin-csrf-protection`) are
+installed via `bun add` and imported from `node_modules` instead.
 
-## 📖 Documentation
+## ⚡ How plugins are loaded
 
-For complete plugin development guide, see:
-- `LLMD/resources/plugins-external.md` - Full plugin documentation
-- `LLMD/reference/plugin-hooks.md` - All available hooks
+FluxStack uses **explicit static registration**. Every plugin must be
+imported and passed to `framework.use()` in `app/server/index.ts`:
 
-## 📦 Available CLI Commands
+```typescript
+// app/server/index.ts
+import { FluxStackFramework } from "@core/server"
+import { swaggerPlugin } from "@core/plugins/built-in/swagger"
+import { myPlugin } from "../../plugins/my-plugin"
 
-```bash
-# Create a new plugin
-bun run cli make:plugin my-plugin                    # Basic plugin
-bun run cli make:plugin my-plugin --template full    # Full plugin (server + client)
-bun run cli make:plugin my-plugin --template server  # Server-only plugin
-
-# Manage plugin dependencies
-bun run cli plugin:deps install    # Install plugin dependencies
-bun run cli plugin:deps list       # List plugin dependencies
-bun run cli plugin:deps check      # Check for conflicts
-bun run cli plugin:deps clean      # Clean unused dependencies
+const framework = new FluxStackFramework()
+  .use(swaggerPlugin)
+  .use(myPlugin)
 ```
 
-## 🔌 Plugin Structure
+There is **no auto-discovery**. A plugin file sitting in this folder
+is not loaded unless something explicitly imports and registers it.
+This is intentional — it makes the dev and production builds behave
+identically (bundlers can tree-shake and include plugin code only
+when it's statically referenced) and makes the list of enabled
+plugins auditable in one file.
+
+## 📖 Full documentation
+
+- `LLMD/resources/plugins-external.md` — plugin authoring guide
+- `LLMD/reference/plugin-hooks.md` — every hook and its signature
+
+## 🛠️ CLI scaffolding
+
+Generate a new plugin skeleton:
+
+```bash
+bun run cli make:plugin my-plugin                    # basic
+bun run cli make:plugin my-plugin --template full    # server + client
+bun run cli make:plugin my-plugin --template server  # server only
+```
+
+After running `make:plugin`, the CLI will print instructions
+telling you to import and `.use()` the new plugin in
+`app/server/index.ts`. Do that step — the generator does not
+auto-edit your server file.
+
+## 📁 Plugin layout
 
 ```
 plugins/
-├── my-plugin/
-│   ├── plugin.json       # Plugin metadata (name, version, dependencies)
-│   ├── index.ts          # Plugin entry point (server-side hooks)
-│   ├── server/           # Server-side code (optional)
-│   └── client/           # Client-side code (optional)
+└── my-plugin/
+    ├── index.ts          # Plugin object (with setup + optional hooks)
+    ├── config/           # Optional: per-plugin declarative config
+    │   └── index.ts
+    ├── server/           # Optional: server-side services
+    └── client/           # Optional: client-side code
 ```
 
-## ⚡ Quick Start
+A plugin's identity lives in its exported object, not in a separate
+metadata file. No `plugin.json` is needed (or read).
 
-1. Create your plugin folder: `plugins/my-plugin/`
-2. Create `plugin.json` with metadata
-3. Create `index.ts` with your plugin logic
-4. Use `bun run cli plugin:deps install` if you need extra dependencies
+## 🔌 Writing a plugin
 
-## 🔌 Intercepting Requests
-
-Plugins can intercept and modify requests using hooks:
+A plugin is a **plain object** implementing the `Plugin` interface
+from `@fluxstack/plugin-kit`:
 
 ```typescript
 // plugins/my-plugin/index.ts
-import type { FluxStack, PluginContext, RequestContext, ResponseContext } from "@core/plugins/types"
+import type { Plugin, PluginContext, RequestContext, ErrorContext } from "@fluxstack/plugin-kit"
 
-export class MyPlugin implements FluxStack.Plugin {
-  name = 'my-plugin'
-  version = FLUXSTACK_VERSION
+export const myPlugin: Plugin = {
+  name: 'my-plugin',
+  version: '1.0.0',
+  description: 'Example plugin that logs requests',
 
-  // Intercept every request
-  async onRequest(context: PluginContext): Promise<void> {
-    // Example: Add custom headers
-    const url = (() => {
-      try {
-        return new URL(PluginContext.request.url)
-      } catch {
-        const host = PluginContext.request.headers.get('host') || 'localhost'
-        return new URL(request.url, `http://${host}`)
+  // Called once during framework.start(). Use this to initialize
+  // resources, mount Elysia routes via ctx.app, register
+  // client-side JS hooks via ctx.clientHooks, etc.
+  setup: async (ctx: PluginContext) => {
+    ctx.logger.info('[my-plugin] initialized')
+  },
+
+  // Fires before every request is routed. Read ctx.path / ctx.method
+  // / ctx.headers. Set ctx.handled = true and ctx.response to
+  // short-circuit the pipeline.
+  onBeforeRoute: async (ctx: RequestContext) => {
+    if (ctx.path.startsWith('/api/protected')) {
+      const token = ctx.headers['authorization']
+      if (!token) {
+        ctx.handled = true
+        ctx.response = new Response('Unauthorized', { status: 401 })
       }
-    })()
-    console.log(`[${this.name}] Request to: ${url.pathname}`)
-
-    // Example: Validate authentication
-    const token = request.headers.get('Authorization')
-    if (!token && url.pathname.startsWith('/api/protected')) {
-      throw new Error('Unauthorized')
     }
-  }
+  },
 
-  // Intercept every response
-  async onResponse(context: PluginContext): Promise<void> {
-    console.log(`[${this.name}] Response status: ${PluginContext.response.status}`)
-  }
-
-  // Handle errors
-  async onError(context: PluginContext, error: Error): Promise<void> {
-    console.error(`[${this.name}] Error:`, error.message)
-    // Example: Send to error tracking service
-  }
+  // Fires if a route handler throws.
+  onError: async (ctx: ErrorContext) => {
+    console.error('[my-plugin] handler failed:', ctx.error.message)
+  },
 }
+
+export default myPlugin
 ```
 
-## 📋 Available Hooks
+Then register it in `app/server/index.ts`:
 
-- **`setup`**: Initialize plugin resources (called once at startup)
-- **`onServerStart`**: Run when server starts
-- **`onRequest`**: Intercept incoming requests (before route handlers)
-- **`onResponse`**: Intercept outgoing responses (after route handlers)
-- **`onError`**: Handle errors globally
+```typescript
+import { myPlugin } from '../../plugins/my-plugin'
 
-## 💡 Common Use Cases
+framework.use(myPlugin)
+```
 
-- **Authentication**: Validate tokens in `onRequest`
-- **Logging**: Log requests/responses for analytics
-- **Rate Limiting**: Track request counts per IP
-- **CORS**: Add headers in `onResponse`
-- **Request Transformation**: Modify request body/headers
-- **Response Transformation**: Add custom headers, compress responses
+## ❌ Plugin as class — DON'T
 
-See the documentation for detailed examples and best practices.
+The old class-based pattern (`export class MyPlugin implements Plugin`)
+is deprecated. All new plugins should be plain object literals. The
+built-in plugins and `@fluxstack/plugin-csrf-protection` are all
+objects, and they're the canonical reference.
+
+## 💡 Common hook choices
+
+| You want to... | Use this hook |
+|---|---|
+| Initialize shared state / mount routes | `setup` |
+| Intercept incoming requests | `onRequest` or `onBeforeRoute` |
+| Inspect or transform responses | `onBeforeResponse` or `onResponse` |
+| Validate requests (auth, CSRF, etc.) | `onRequestValidation` |
+| Handle uncaught handler errors | `onError` |
+| Run code at server startup | `onServerStart` |
+
+See `@fluxstack/plugin-csrf-protection` for a real-world example
+that uses `setup` (to mount `GET /api/__csrf`) and
+`onRequestValidation` (to reject mutating requests without a token).

@@ -8,6 +8,7 @@
 import { cliRegistry } from "./command-registry"
 import { pluginDiscovery } from "./plugin-discovery"
 import { generateCommand, interactiveGenerateCommand } from "./generators/index"
+import { buildLogger } from "@core/utils/build-logger"
 
 // Import modular commands
 import { builtInCommands } from "./commands"
@@ -51,7 +52,7 @@ async function registerBuiltInCommands() {
     handler: async (args, options, context) => {
       const { createPluginAddCommand } = await import('./commands/plugin-add')
       const cmd = createPluginAddCommand()
-      await cmd.parseAsync(['node', 'cli', ...args], { from: 'user' })
+      await cmd.parseAsync(['node', 'cli', ...args.map(String)], { from: 'user' })
     }
   })
 
@@ -80,7 +81,7 @@ async function registerBuiltInCommands() {
     handler: async (args, options, context) => {
       const { createPluginRemoveCommand } = await import('./commands/plugin-remove')
       const cmd = createPluginRemoveCommand()
-      await cmd.parseAsync(['node', 'cli', ...args], { from: 'user' })
+      await cmd.parseAsync(['node', 'cli', ...args.map(String)], { from: 'user' })
     }
   })
 
@@ -106,7 +107,7 @@ async function registerBuiltInCommands() {
     handler: async (args, options, context) => {
       const { createPluginListCommand } = await import('./commands/plugin-list')
       const cmd = createPluginListCommand()
-      await cmd.parseAsync(['node', 'cli', ...args], { from: 'user' })
+      await cmd.parseAsync(['node', 'cli', ...args.map(String)], { from: 'user' })
     }
   })
 
@@ -116,7 +117,7 @@ async function registerBuiltInCommands() {
     category: 'Plugins',
     handler: async (args, options, context) => {
       if (args.length === 0) {
-        console.log(`
+        buildLogger.info(`
 ⚡ FluxStack Plugin Dependencies Manager
 
 Usage:
@@ -134,7 +135,7 @@ Examples:
       }
 
       const subcommand = args[0]
-      const subArgs = args.slice(1)
+      const subArgs = args.slice(1).map(String)
 
       const { createPluginDepsCommand } = await import('./commands/plugin-deps')
       const cmd = createPluginDepsCommand()
@@ -165,8 +166,8 @@ Examples:
           }
           break
         default:
-          console.error(`❌ Unknown subcommand: ${subcommand}`)
-          console.error('Available subcommands: install, list, check, clean')
+          buildLogger.error(`❌ Unknown subcommand: ${subcommand}`)
+          buildLogger.error('Available subcommands: install, list, check, clean')
       }
     }
   })
@@ -187,6 +188,6 @@ async function main() {
 }
 
 main().catch((error) => {
-  console.error('CLI Error:', error)
+  buildLogger.error('CLI Error:', error)
   process.exit(1)
 })
