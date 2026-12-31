@@ -21,12 +21,9 @@ export type Outcome =
 
 function DefaultNotFound() {
   return (
-    <div className="flex min-h-[calc(100vh-57px)] flex-col items-center justify-center gap-4 text-center">
-      <h1 className="text-6xl font-black text-white">404</h1>
-      <p className="text-gray-400">Esta página não existe.</p>
-      <a href="/" className="rounded-lg bg-white px-5 py-2 text-sm font-semibold text-black">
-        Voltar ao início
-      </a>
+    <div className="vazia">
+      <h1>404</h1>
+      <a href="/">FluxStack</a>
     </div>
   )
 }
@@ -112,7 +109,8 @@ export async function RscDocument({
 }) {
   const metadata = outcome.status === 200 ? withLanguages(page, await readMetadata(page.route, page.params)) : {}
   return (
-    <html lang={metadata.lang ?? page.lang ?? appConfig.lang}>
+    // O tema escolhido entra em <html data-tema> antes da hidratação (docs/tema-inicial.ts).
+    <html lang={metadata.lang ?? page.lang ?? appConfig.lang} suppressHydrationWarning>
       <head>
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />

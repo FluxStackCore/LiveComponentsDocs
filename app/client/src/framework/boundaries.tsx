@@ -113,11 +113,11 @@ export function RedirectBoundary({ fallback, children }: { fallback?: ReactNode;
 /** Tela de erro usada quando nenhum `_error.tsx` cobre a página. */
 export function DefaultErrorPage({ error, reset }: ErrorPageProps) {
   return (
-    <div className="flex min-h-[calc(100vh-57px)] flex-col items-center justify-center gap-4 px-4 text-center">
-      <h1 className="text-4xl font-black text-white">Algo deu errado</h1>
-      <p className="text-gray-400">{error.message}</p>
-      {error.digest && <p className="text-xs text-gray-500">Código: {error.digest}</p>}
-      <button type="button" onClick={reset} className="rounded-lg bg-white px-5 py-2 text-sm font-semibold text-black">
+    <div className="vazia">
+      <h1>Algo deu errado</h1>
+      <p>{error.message}</p>
+      {error.digest && <p>Código: {error.digest}</p>}
+      <button type="button" onClick={reset} className="botao">
         Tentar de novo
       </button>
     </div>

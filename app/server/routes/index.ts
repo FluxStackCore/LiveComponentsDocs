@@ -1,7 +1,4 @@
 import { Elysia, t } from 'elysia'
-import { usersRoutes } from './users.routes'
-import { roomRoutes } from './room.routes'
-import { authRoutes } from './auth.routes'
 import { monitoringRoutes } from './monitoring.routes'
 import { pluginClientHooks } from '@core/server/plugin-client-hooks'
 import { FLUXSTACK_VERSION } from '@core/utils/version'
@@ -62,8 +59,5 @@ export const apiRoutes = new Elysia({ prefix: '/api' })
         'JavaScript que os plugins do servidor registram para rodar na página, como o que envia o token CSRF.',
     },
   })
-  // Register routes
-  .use(authRoutes)
-  .use(usersRoutes)
-  .use(roomRoutes)
+  // O site não tem contas: as rotas de login do modelo (auth.routes.ts) ficam de fora.
   .use(monitoringRoutes)

@@ -1,17 +1,109 @@
-import { LiveShell } from '../framework/LiveShell'
+import { Codigo } from '../docs/Codigo'
+import { EnderecoAntigo } from '../docs/EnderecoAntigo'
+import { LivePage } from '../framework/LivePage'
 import type { Metadata } from '../framework/routes'
-import { LiveDocsPage } from './LiveDocsPage'
+import { RscLink } from '../framework/RscLink'
+import { Roda } from '../live/Roda'
+import { getT, href } from '../messages'
+// O código mostrado é o arquivo que está rodando, e não uma cópia.
+import noServidor from '../../../server/live/LiveRoda.ts?raw'
+import naTela from '../live/Roda.tsx?raw'
 
-export const metadata: Metadata = {
-  title: 'Live Components · FluxStack',
-  description:
-    'Componentes com estado no servidor, sincronizados em tempo real com o navegador. Documentação com demonstrações ao vivo.',
-}
+export const metadata = (): Metadata => ({
+  title: getT('inicio')('tituloPagina'),
+  description: getT('inicio')('descricao'),
+  openGraph: { image: '/capa.png', siteName: 'FluxStack' },
+})
 
-export default function Docs() {
+const VEM = [
+  { titulo: 'paginas', texto: 'paginasTexto', guia: 'guias/paginas' },
+  { titulo: 'formularios', texto: 'formulariosTexto', guia: 'guias/formularios' },
+  { titulo: 'api', texto: 'apiTexto', guia: 'guias/api' },
+  { titulo: 'contas', texto: 'contasTexto', guia: 'guias/login' },
+  { titulo: 'fundo', texto: 'fundoTexto', guia: 'guias/segundo-plano' },
+  { titulo: 'producao', texto: 'producaoTexto', guia: 'guias/publicar' },
+] as const
+
+export default function Inicio() {
+  const t = getT('inicio')
+  const roda = getT('roda')
   return (
-    <LiveShell params={{}} ssr preload={[LiveDocsPage]}>
-      <LiveDocsPage />
-    </LiveShell>
+    <div className="inicio">
+      <EnderecoAntigo />
+      <section className="abertura">
+        <h1>{t('titulo')}</h1>
+        <div>
+          <p>{t('texto')}</p>
+          <Codigo info="bash" codigo="bunx create-fluxstack meu-app" />
+          <p className="acoes">
+            <RscLink href={href('/docs/comece-aqui')} className="botao">
+              {t('comecar')}
+            </RscLink>
+            <RscLink href={href('/docs/tutorial/1-projeto')} className="botao-leve">
+              {t('tutorial')}
+            </RscLink>
+          </p>
+        </div>
+      </section>
+
+      <section className="palco">
+        <div className="palco-texto">
+          <h2>{t('rodaTitulo')}</h2>
+          <p>{t('rodaTexto')}</p>
+        </div>
+        <LivePage>
+          <Roda textos={roda.texts} janela={href('/roda')} />
+        </LivePage>
+      </section>
+
+      <section>
+        <h2>{t('comoTitulo')}</h2>
+        <p className="largura-texto">{t('comoTexto')}</p>
+        <div className="lado-a-lado">
+          <div>
+            <h3>{t('noServidor')}</h3>
+            <p>{t('noServidorTexto')}</p>
+            <Codigo info="ts app/server/live/LiveRoda.ts" codigo={noServidor.trim()} />
+          </div>
+          <div>
+            <h3>{t('naTela')}</h3>
+            <p>{t('naTelaTexto')}</p>
+            <Codigo info="tsx app/client/src/live/Roda.tsx" codigo={naTela.trim()} />
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <h2>{t('vemTitulo')}</h2>
+        <ul className="vem">
+          {VEM.map(({ titulo, texto, guia }) => (
+            <li key={titulo}>
+              <h3>
+                <RscLink href={href(`/docs/${guia}`)}>{t(titulo)}</RscLink>
+              </h3>
+              <p>{t(texto)}</p>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section>
+        <h2>{t('escolhaTitulo')}</h2>
+        <dl className="escolha">
+          <div>
+            <dt>{t('sim')}</dt>
+            <dd>{t('simTexto')}</dd>
+          </div>
+          <div>
+            <dt>{t('nao')}</dt>
+            <dd>{t('naoTexto')}</dd>
+          </div>
+        </dl>
+        <p className="acoes">
+          <RscLink href={href('/docs/limites')}>{t('limites')}</RscLink>
+          <RscLink href={href('/docs/vindo-do-next')}>{t('next')}</RscLink>
+        </p>
+      </section>
+    </div>
   )
 }

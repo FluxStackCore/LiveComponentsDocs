@@ -1,15 +1,10 @@
 {
-  "name": "LiveComponentsDocs",
+  "name": "fluxstack-docs",
   "version": "1.0.0",
-  "description": "LiveComponentsDocs - FluxStack application",
+  "description": "Documentação do FluxStack, feita com o próprio FluxStack",
   "keywords": [
-    "framework",
-    "full-stack",
-    "typescript",
-    "elysia",
-    "react",
-    "bun",
-    "vite"
+    "fluxstack",
+    "docs"
   ],
   "author": "FluxStack Team",
   "license": "MIT",
@@ -54,32 +49,40 @@
     "@fluxstack/live-client": "^0.12.2",
     "@fluxstack/live-elysia": "^0.12.2",
     "@fluxstack/live-react": "^0.12.2",
-    "@fluxstack/plugin-csrf-protection": "^1.3.1",
+    "@fluxstack/plugin-csrf-protection": "^1.3.2",
     "@fluxstack/plugin-kit": "^0.5.0",
+    "@fontsource-variable/archivo": "^6.0.2",
+    "@fontsource-variable/atkinson-hyperlegible-mono": "^6.0.1",
+    "@fontsource-variable/atkinson-hyperlegible-next": "^6.0.1",
+    "@sinclair/typebox": "^0.34.41",
+    "@types/prompts": "^2.4.9",
     "@vitejs/plugin-react": "^6.4.0",
+    "@vitejs/plugin-rsc": "^0.5.41",
     "chalk": "^6.0.1",
     "commander": "^15.1.0",
     "elysia": "^1.4.34",
     "lightningcss": "^1.33.0",
-    "mermaid": "^11.14.0",
+    "marked": "^18.4.5",
     "ora": "^10.0.0",
+    "prompts": "^2.4.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-icons": "^5.7.0",
     "react-router": "^8.5.5",
+    "react-server-dom-webpack": "^19.3.1",
+    "shiki": "^4.8.3",
     "uuid": "^14.0.3",
     "vite": "^8.4.6",
     "winston": "^3.19.0",
     "winston-daily-rotate-file": "^5.0.0",
-    "zustand": "^5.1.1",
-    "@sinclair/typebox": "^0.34.41",
-    "@types/prompts": "^2.4.9",
-    "@vitejs/plugin-rsc": "^0.5.41",
-    "prompts": "^2.4.2",
-    "react-server-dom-webpack": "^19.3.1"
+    "zustand": "^5.1.1"
   },
   "engines": {
     "bun": ">=1.2.0"
   },
-  "preferredPackageManager": "bun"
+  "preferredPackageManager": "bun",
+  "homepage": "https://github.com/FluxStackCore/LiveComponentsDocs",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/FluxStackCore/LiveComponentsDocs.git"
+  }
 }

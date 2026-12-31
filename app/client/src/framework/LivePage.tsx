@@ -31,34 +31,20 @@ function clientComponents(node: ReactNode, found = new Set<ComponentType>()): Co
 }
 
 export function LivePage({
-  title,
-  description,
   params = {},
   ssr = true,
   children,
 }: {
-  title?: string
-  description?: string
   /** params da rota — repasse o `params` que a página recebeu, p/ useParams() funcionar */
   params?: RouteParams
   /** `false`: os children só renderizam no navegador (o HTML traz um placeholder). */
   ssr?: boolean
   children: ReactNode
 }) {
+  // O do modelo traz título, fundo e margens próprios. Aqui quem cuida disso é a página.
   return (
-    <div className="relative min-h-[calc(100vh-57px)] px-4 py-10">
-      <div className="absolute inset-0 app-grid-bg opacity-70" />
-      <div className="relative z-10 mx-auto flex max-w-7xl flex-col gap-6">
-        {title && (
-          <div>
-            <h1 className="text-3xl font-semibold text-white">{title}</h1>
-            {description && <p className="mt-1 text-sm text-gray-500">{description}</p>}
-          </div>
-        )}
-        <LiveShell params={params} ssr={ssr} preload={ssr ? clientComponents(children) : []}>
-          {children}
-        </LiveShell>
-      </div>
-    </div>
+    <LiveShell params={params} ssr={ssr} preload={ssr ? clientComponents(children) : []}>
+      {children}
+    </LiveShell>
   )
 }
