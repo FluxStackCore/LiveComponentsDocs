@@ -74,7 +74,7 @@ docker compose up -d --build
 
 O `Dockerfile` gerado roda sem root e já tem verificação de saúde. O `.env` **não** entra na imagem: o Compose o lê da pasta.
 
-**Guarde os dados fora do contêiner.** Com SQLite, o `docker-compose.yml` gerado não basta: ele não cria um volume, e o banco iria embora a cada deploy. Use um seu, na raiz do projeto, como no [tutorial](/docs/tutorial/8-publicar#guardar-o-banco-fora-do-conteiner).
+**Guarde os dados fora do contêiner.** Com SQLite, os arquivos gerados não bastam: não há volume, e o banco iria embora a cada deploy. Use um `Dockerfile` e um `docker-compose.yml` seus, na raiz do projeto, como no [tutorial](/docs/tutorial/8-publicar#guardar-o-banco-fora-do-conteiner).
 
 ## O proxy na frente
 

@@ -32,14 +32,30 @@ TRUST_PROXY=true
 
 ## Guardar o banco fora do contêiner
 
-O contêiner é descartável; o banco, não. Crie na raiz do projeto um `docker-compose.yml` seu, para não perder a mudança a cada build:
+O contêiner é descartável; o banco, não. Ele precisa de um volume, e a pasta `data` tem de pertencer ao usuário que roda o servidor. O `Dockerfile` gerado não cuida disso, então faça o seu, na raiz do projeto:
+
+```dockerfile Dockerfile
+FROM oven/bun:1.4-alpine
+WORKDIR /app
+COPY package.json ./
+RUN bun install --production && mkdir data uploads && chown bun:bun data uploads
+COPY . .
+USER bun
+ENV NODE_ENV=production
+CMD ["bun", "index.js"]
+```
+
+E um `docker-compose.yml`, ao lado dele, que o build não apaga:
 
 ```yaml docker-compose.yml
 services:
   app:
-    build: ./dist
+    build:
+      context: ./dist
+      dockerfile: ../Dockerfile
     env_file: ./dist/.env
     restart: unless-stopped
+    stop_grace_period: 15s
     volumes:
       - dados:/app/data
   caddy:
