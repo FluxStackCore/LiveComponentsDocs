@@ -51,6 +51,10 @@ export interface Authenticatable {
   /** Define o token de "remember me" */
   setRememberToken(token: string | null): void
 
+  /** Papéis e permissões da conta: valem em `static auth = { roles: ['admin'] }` dos Live Components */
+  getRoles?(): string[]
+  getPermissions?(): string[]
+
   /** Retorna dados serializáveis do usuário (para response da API) */
   toJSON(): AuthenticatableJSON
 }
@@ -196,8 +200,4 @@ export interface GuardConfig {
 }
 
 /** Factory function para criar guards customizados */
-export type GuardFactory = (
-  name: string,
-  config: GuardConfig,
-  provider: UserProvider
-) => Guard
+export type GuardFactory = (name: string, config: GuardConfig, provider: UserProvider) => Guard

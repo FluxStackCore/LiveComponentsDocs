@@ -6,31 +6,31 @@
  * - POST /api/auth/login    — Login (email + password)
  * - POST /api/auth/logout   — Logout (destroi sessão)
  * - GET  /api/auth/me       — Retorna usuário autenticado
+ * - GET  /api/auth/session  — Quem está logado neste navegador, ou null
+ * - GET  /api/auth/live-ticket — Bilhete que leva o login à conexão Live
  */
 
 import { Elysia, t } from 'elysia'
-import {
-  getAuthManager,
-  getRateLimiter,
-  auth,
-  guest,
-  buildRequestContext,
-} from '@server/auth'
-import type { Guard, Authenticatable } from '@server/auth'
+import { auth, buildRequestContext, getAuthManager, SessionGuard } from '@server/auth'
+import type { Guard } from '@server/auth'
 import { classifyAuthError } from '@server/auth/errors'
-import { authConfig } from '@config/system/auth.config'
+import { ACCOUNT_LIMITS, attemptLogin, registerUser } from '@server/auth/accounts'
+import { ACTION_GUARD } from '@server/auth/action'
+import { issueLiveTicket } from '@server/auth/live'
 
 // ===== Schemas TypeBox (para validação + Swagger) =====
 
+const Email = t.String({ format: 'email', maxLength: ACCOUNT_LIMITS.email, description: 'E-mail' })
+
 const RegisterBodySchema = t.Object({
-  name: t.String({ minLength: 1, description: 'User name' }),
-  email: t.String({ format: 'email', description: 'User email' }),
-  password: t.String({ minLength: 6, description: 'User password (min 6 chars)' }),
+  name: t.String({ minLength: 1, maxLength: ACCOUNT_LIMITS.name, description: 'Nome' }),
+  email: Email,
+  password: t.String({ minLength: 6, maxLength: ACCOUNT_LIMITS.password, description: 'Senha, de 6 a 72 caracteres' }),
 })
 
 const LoginBodySchema = t.Object({
-  email: t.String({ format: 'email', description: 'User email' }),
-  password: t.String({ minLength: 1, description: 'User password' }),
+  email: Email,
+  password: t.String({ minLength: 1, maxLength: ACCOUNT_LIMITS.password, description: 'Senha' }),
 })
 
 const AuthUserResponseSchema = t.Object({
@@ -57,8 +57,15 @@ const LoginResponseSchema = t.Object({
     email: t.Optional(t.String()),
     createdAt: t.Optional(t.String()),
   }),
-  token: t.Optional(t.String({ description: 'Bearer token (only for token guard)' })),
+  token: t.Optional(t.String({ description: 'Só com o guard `token`: envie em `Authorization: Bearer`' })),
 })
+
+/** O token recém-criado, se o login foi pelo guard `token`. Só pode ser lido uma vez. */
+function issuedToken(guard: Guard): { token?: string } {
+  if (!('getLastGeneratedToken' in guard)) return {}
+  const token = (guard as Guard & { getLastGeneratedToken(): string | null }).getLastGeneratedToken()
+  return token ? { token } : {}
+}
 
 // ===== Routes =====
 
@@ -68,220 +75,218 @@ export const authRoutes = new Elysia({
 })
 
   // ───── Register ─────
-  .post('/register', async (ctx) => {
-    const { body, set } = ctx
+  .post(
+    '/register',
+    async (ctx) => {
+      const { body, set } = ctx
 
-    try {
-      const authManager = getAuthManager()
-      const guard = authManager.freshGuard(undefined, buildRequestContext(ctx))
+      try {
+        // Já entra na conta criada
+        const account = await registerUser(
+          { name: body.name, email: body.email, password: body.password },
+          buildRequestContext(ctx),
+        )
+        if (!account.ok && account.retryAfter !== undefined) {
+          set.status = 429
+          set.headers['Retry-After'] = String(account.retryAfter)
+          return {
+            success: false as const,
+            error: 'TooManyAttempts',
+            message: `Too many sign-ups from this address. Try again in ${account.retryAfter} seconds.`,
+          }
+        }
+        if (!account.ok) {
+          set.status = 422
+          return { success: false as const, error: 'ValidationError', message: 'Email already in use' }
+        }
 
-      // Resolver provider para criar user
-      const config = authManager.getConfig()
-      const providerName = config.guards[config.defaults.guard]?.provider ?? config.defaults.provider
-
-      // Acessar provider via guard.attempt com credenciais
-      // Alternativa: criar user via provider e depois login
-      const guardInstance = authManager.guard()
-
-      // Criar user diretamente via provider registrado
-      // O provider é acessível via attempt/validate, mas para register
-      // precisamos acessar createUser.
-      // Solução: usar o InMemoryProvider diretamente ou o guard.
-      // Por segurança, vamos usar attempt após criar o user.
-
-      // Buscar provider via public API
-      const provider = authManager.getProvider(providerName)
-
-      if (!provider) {
-        set.status = 500
-        return { success: false as const, error: 'ServerError', message: 'Auth provider not available' }
-      }
-
-      // Verificar se email já existe
-      const existing = await provider.retrieveByCredentials({ email: body.email })
-      if (existing) {
-        set.status = 422
-        return { success: false as const, error: 'ValidationError', message: 'Email already in use' }
-      }
-
-      // Criar usuário
-      const user = await provider.createUser({
-        name: body.name,
-        email: body.email,
-        password: body.password,
-      })
-
-      // Auto-login após registro
-      await guard.login(user)
-
-      set.status = 201
-      return {
-        success: true as const,
-        user: user.toJSON(),
-      }
-    } catch (error: unknown) {
-      const classified = classifyAuthError(error)
-      set.status = classified.status as 422 | 500
-      return {
-        success: false as const,
-        error: classified.error,
-        message: classified.message,
-      }
-    }
-  }, {
-    body: RegisterBodySchema,
-    response: {
-      201: AuthUserResponseSchema,
-      422: AuthErrorResponseSchema,
-      500: AuthErrorResponseSchema,
-    },
-    detail: {
-      summary: 'Register',
-      description: 'Create a new user account and auto-login',
-    },
-  })
-
-  // ───── Login ─────
-  .post('/login', async (ctx) => {
-    const { body, set } = ctx
-
-    const rateLimiter = getRateLimiter()
-    const requestContext = buildRequestContext(ctx)
-    const throttleKey = `${body.email}|${requestContext.ip}`
-
-    // Rate limiting
-    const maxAttempts = authConfig.rateLimit.maxAttempts ?? 5
-    const decaySeconds = authConfig.rateLimit.decaySeconds ?? 60
-
-    if (await rateLimiter.tooManyAttempts(throttleKey, maxAttempts)) {
-      const retryAfter = await rateLimiter.availableIn(throttleKey)
-      set.status = 429
-      set.headers['Retry-After'] = String(retryAfter)
-      return {
-        success: false as const,
-        error: 'TooManyAttempts',
-        message: `Too many login attempts. Try again in ${retryAfter} seconds.`,
-      }
-    }
-
-    try {
-      const authManager = getAuthManager()
-      const guard = authManager.freshGuard(undefined, requestContext)
-
-      // Tentar autenticar
-      const user = await guard.attempt({
-        email: body.email,
-        password: body.password,
-      })
-
-      if (!user) {
-        // Registrar tentativa falha
-        await rateLimiter.hit(throttleKey, decaySeconds)
-        set.status = 401
+        set.status = 201
+        return {
+          success: true as const,
+          user: account.user.toJSON(),
+          ...issuedToken(account.guard),
+        }
+      } catch (error: unknown) {
+        const classified = classifyAuthError(error)
+        set.status = classified.status as 422 | 500
         return {
           success: false as const,
-          error: 'InvalidCredentials',
-          message: 'Invalid email or password.',
+          error: classified.error,
+          message: classified.message,
         }
       }
+    },
+    {
+      body: RegisterBodySchema,
+      response: {
+        201: LoginResponseSchema,
+        422: AuthErrorResponseSchema,
+        429: AuthErrorResponseSchema,
+        500: AuthErrorResponseSchema,
+      },
+      detail: {
+        summary: 'Criar conta',
+        description:
+          'Cria a conta e já entra nela, como em `/login`: grava o cookie ou devolve `token`. Responde 422 se o e-mail está em uso ou se os dados são inválidos, e 429 depois de muitas contas criadas ou tentativas do mesmo endereço.',
+      },
+    },
+  )
 
-      // Sucesso: limpar rate limit
-      await rateLimiter.clear(throttleKey)
+  // ───── Login ─────
+  .post(
+    '/login',
+    async (ctx) => {
+      const { body, set } = ctx
 
-      // Montar response
-      const response: {
-        success: true
-        user: ReturnType<typeof user.toJSON>
-        token?: string
-      } = {
-        success: true as const,
-        user: user.toJSON(),
-      }
+      try {
+        const login = await attemptLogin(body, buildRequestContext(ctx))
 
-      // Se for token guard, incluir token na response
-      if ('getLastGeneratedToken' in guard) {
-        const tokenGuard = guard as Guard & { getLastGeneratedToken(): string | null }
-        const token = tokenGuard.getLastGeneratedToken()
-        if (token) {
-          response.token = token
+        if (!login.ok && login.retryAfter !== undefined) {
+          set.status = 429
+          set.headers['Retry-After'] = String(login.retryAfter)
+          return {
+            success: false as const,
+            error: 'TooManyAttempts',
+            message: `Too many login attempts. Try again in ${login.retryAfter} seconds.`,
+          }
+        }
+        if (!login.ok) {
+          set.status = 401
+          return {
+            success: false as const,
+            error: 'InvalidCredentials',
+            message: 'Invalid email or password.',
+          }
+        }
+        const { user, guard } = login
+
+        return { success: true as const, user: user.toJSON(), ...issuedToken(guard) }
+      } catch (error: unknown) {
+        const classified = classifyAuthError(error)
+        set.status = classified.status as 500
+        return {
+          success: false as const,
+          error: classified.error,
+          message: classified.message,
         }
       }
+    },
+    {
+      body: LoginBodySchema,
+      response: {
+        200: LoginResponseSchema,
+        401: AuthErrorResponseSchema,
+        429: AuthErrorResponseSchema,
+        500: AuthErrorResponseSchema,
+      },
+      detail: {
+        summary: 'Entrar',
+        description:
+          'Entra com e-mail e senha. Com o guard `session`, grava o cookie de sessão; com o `token`, devolve `token`. Depois de muitas tentativas erradas, responde 429.',
+      },
+    },
+  )
 
-      return response
-    } catch (error: unknown) {
-      const classified = classifyAuthError(error)
-      set.status = classified.status as 500
-      return {
-        success: false as const,
-        error: classified.error,
-        message: classified.message,
-      }
-    }
-  }, {
-    body: LoginBodySchema,
-    response: {
-      200: LoginResponseSchema,
-      401: AuthErrorResponseSchema,
-      429: AuthErrorResponseSchema,
-      500: AuthErrorResponseSchema,
+  // ───── Sessão do navegador ─────
+  .get(
+    '/session',
+    async (ctx) => {
+      ctx.set.headers['Cache-Control'] = 'private, no-store'
+      const user = await getAuthManager().freshGuard(ACTION_GUARD, buildRequestContext(ctx)).user()
+      return { user: user ? { name: user.toJSON().name ?? 'Sem nome' } : null }
     },
-    detail: {
-      summary: 'Login',
-      description: 'Authenticate with email and password. Returns user data and session cookie (or token).',
+    {
+      response: t.Object({ user: t.Nullable(t.Object({ name: t.String() })) }),
+      detail: {
+        summary: 'Quem está neste navegador',
+        description:
+          'O nome de quem entrou pelo cookie de sessão, ou `null`. Nunca responde 401. As páginas ficam em cache e são iguais para todos, por isso perguntam aqui.',
+      },
     },
-  })
+  )
+
+  // ───── Login na conexão Live ─────
+  .get(
+    '/live-ticket',
+    async (ctx) => {
+      ctx.set.headers['Cache-Control'] = 'private, no-store'
+      const guard = getAuthManager().freshGuard(ACTION_GUARD, buildRequestContext(ctx))
+      const sessionId = guard instanceof SessionGuard ? await guard.sessionId() : null
+      return { ticket: sessionId && (await issueLiveTicket(sessionId)) }
+    },
+    {
+      response: t.Object({ ticket: t.Nullable(t.String()) }),
+      detail: {
+        summary: 'Bilhete da conexão Live',
+        description:
+          'Bilhete de uso único, válido por 30 segundos, que leva o login do cookie à conexão dos Live Components. `null` se ninguém entrou. As páginas pedem sozinhas.',
+      },
+    },
+  )
 
   // ───── Logout ─────
   .use(auth())
-  .post('/logout', async (ctx) => {
-    const guard = (ctx as unknown as { auth: Guard | null }).auth
+  .post(
+    '/logout',
+    async (ctx) => {
+      const guard = ctx.auth
 
-    try {
-      if (guard) {
-        await guard.logout()
+      try {
+        if (guard) {
+          await guard.logout()
+        }
+
+        return {
+          success: true as const,
+          message: 'Logged out successfully.',
+        }
+      } catch (error: unknown) {
+        const classified = classifyAuthError(error)
+        ctx.set.status = classified.status as 500
+        return {
+          success: false as const,
+          error: classified.error,
+          message: classified.message,
+        }
       }
+    },
+    {
+      response: {
+        200: t.Object({
+          success: t.Literal(true),
+          message: t.String(),
+        }),
+        401: AuthErrorResponseSchema,
+        500: AuthErrorResponseSchema,
+      },
+      detail: {
+        summary: 'Sair',
+        description: 'Encerra a sessão e apaga o cookie, ou invalida o token enviado.',
+        security: [{ sessao: [] }, { bearer: [] }],
+      },
+    },
+  )
+
+  // ───── Me (current user) ─────
+  .get(
+    '/me',
+    async (ctx) => {
+      const user = ctx.user
 
       return {
         success: true as const,
-        message: 'Logged out successfully.',
+        user: user.toJSON(),
       }
-    } catch (error: unknown) {
-      const classified = classifyAuthError(error)
-      ctx.set.status = classified.status as 500
-      return {
-        success: false as const,
-        error: classified.error,
-        message: classified.message,
-      }
-    }
-  }, {
-    response: {
-      200: t.Object({
-        success: t.Literal(true),
-        message: t.String(),
-      }),
-      500: AuthErrorResponseSchema,
     },
-    detail: {
-      summary: 'Logout',
-      description: 'Destroy the current session and clear the cookie.',
+    {
+      response: {
+        200: AuthUserResponseSchema,
+        401: AuthErrorResponseSchema,
+      },
+      detail: {
+        summary: 'Meus dados',
+        description: 'Os dados de quem está logado.',
+        security: [{ sessao: [] }, { bearer: [] }],
+      },
     },
-  })
-
-  // ───── Me (current user) ─────
-  .get('/me', async (ctx) => {
-    const user = (ctx as unknown as { user: Authenticatable }).user
-
-    return {
-      success: true as const,
-      user: user.toJSON(),
-    }
-  }, {
-    response: {
-      200: AuthUserResponseSchema,
-    },
-    detail: {
-      summary: 'Current User',
-      description: 'Returns the currently authenticated user.',
-    },
-  })
+  )

@@ -1,14 +1,19 @@
 /**
  * Elysia Middleware Helpers
  * Utilities to simplify middleware creation for FluxStack apps using Elysia
+ *
+ * Hooks are `scoped`: they run on the routes of whoever calls `.use()`. Elysia's
+ * default (`local`) only covers routes declared inside the middleware itself,
+ * which would silently leave the app's routes unprotected.
  */
 
-import { Elysia } from 'elysia'
+import { Elysia, type AnyElysia, type Context } from 'elysia'
+import { resolveClientIP, trustedProxyHops } from '@core/utils/client-ip'
 
 /**
- * Options for creating middleware
+ * Options for a blocking middleware (runs in onBeforeHandle)
  */
-export interface MiddlewareOptions<TContext = unknown> {
+export interface MiddlewareOptions {
   /** Unique name for the middleware (required for Elysia) */
   name: string
 
@@ -16,13 +21,23 @@ export interface MiddlewareOptions<TContext = unknown> {
    * Handler function that runs before the route handler.
    * Return undefined to continue, or return a response to block execution.
    */
-  handler: (context: TContext) => void | Promise<void> | unknown | Promise<unknown>
+  handler: (context: Context) => unknown
 
   /**
    * If true, uses derive() instead of onBeforeHandle().
    * Use this when you want to add data to context without blocking.
    */
-  nonBlocking?: boolean
+  nonBlocking?: false
+}
+
+/**
+ * Options for a non-blocking middleware (runs in derive): the handler returns
+ * the object that is merged into the context.
+ */
+export interface DeriveMiddlewareOptions<TDerived extends Record<string, unknown>> {
+  name: string
+  handler: (context: Context) => TDerived | Promise<TDerived>
+  nonBlocking: true
 }
 
 /**
@@ -44,19 +59,25 @@ export interface MiddlewareOptions<TContext = unknown> {
  * app.use(myAuth)
  * ```
  */
-export function createMiddleware<TContext = unknown>(
-  options: MiddlewareOptions<TContext>
+export function createMiddleware<TDerived extends Record<string, unknown>>(
+  options: DeriveMiddlewareOptions<TDerived>,
+): ReturnType<typeof deriveMiddleware<TDerived>>
+export function createMiddleware(options: MiddlewareOptions): ReturnType<typeof blockingMiddleware>
+export function createMiddleware<TDerived extends Record<string, unknown>>(
+  options: MiddlewareOptions | DeriveMiddlewareOptions<TDerived>,
 ) {
-  const { name, handler, nonBlocking = false } = options
-
-  // Elysia's derive/onBeforeHandle have complex overloaded type signatures
-  // that cannot be satisfied by a generic TContext handler. We cast through
-  // 'never' to bridge the generic handler with Elysia's strict internal types.
-  if (nonBlocking) {
-    return new Elysia({ name }).derive(handler as never)
-  } else {
-    return new Elysia({ name }).onBeforeHandle(handler as never)
+  if (options.nonBlocking) {
+    return deriveMiddleware(options)
   }
+  return blockingMiddleware(options)
+}
+
+function deriveMiddleware<TDerived extends Record<string, unknown>>(options: DeriveMiddlewareOptions<TDerived>) {
+  return new Elysia({ name: options.name }).derive({ as: 'scoped' }, (ctx) => options.handler(ctx as Context))
+}
+
+function blockingMiddleware(options: MiddlewareOptions) {
+  return new Elysia({ name: options.name }).onBeforeHandle({ as: 'scoped' }, (ctx) => options.handler(ctx as Context))
 }
 
 /**
@@ -76,7 +97,7 @@ export function createDerive<TDerived extends Record<string, unknown>>(options: 
   name: string
   derive: (context: unknown) => TDerived | Promise<TDerived>
 }) {
-  return new Elysia({ name: options.name }).derive(options.derive)
+  return new Elysia({ name: options.name }).derive({ as: 'scoped' }, options.derive)
 }
 
 /**
@@ -103,13 +124,13 @@ export function createGuard<TContext = unknown>(options: {
   check: (context: TContext) => boolean | Promise<boolean>
   onFail: (set: unknown, context: TContext) => unknown
 }) {
-  return new Elysia({ name: options.name })
-    .onBeforeHandle(async (ctx) => {
-      const passed = await options.check(ctx as TContext)
-      if (!passed) {
-        return options.onFail((ctx as unknown as TContext & { set: unknown }).set, ctx as unknown as TContext)
-      }
-    })
+  return new Elysia({ name: options.name }).onBeforeHandle({ as: 'scoped' }, async (ctx) => {
+    const passed = await options.check(ctx as TContext)
+    if (!passed) {
+      return options.onFail(ctx.set, ctx as TContext)
+    }
+    return undefined
+  })
 }
 
 /**
@@ -136,57 +157,68 @@ export function createRateLimit(options: {
     name,
     maxRequests,
     windowMs,
-    keyGenerator = ({ request }: { request: Request }) =>
-      request.headers.get('x-forwarded-for') ||
-      request.headers.get('x-real-ip') ||
-      'unknown',
-    message = 'Too many requests'
+    // IP do socket; headers de proxy só com TRUST_PROXY=true (são forjáveis).
+    keyGenerator = ({
+      request,
+      server,
+    }: {
+      request: Request
+      server?: { requestIP?: (r: Request) => { address?: string } | null } | null
+    }) =>
+      resolveClientIP(request, {
+        trustProxy: trustedProxyHops(),
+        socketAddress: server?.requestIP?.(request)?.address,
+      }),
+    message = 'Too many requests',
   } = options
 
   const requests = new Map<string, { count: number; resetTime: number }>()
 
   // Cleanup old entries periodically (store ref for proper disposal)
-  const cleanupInterval = setInterval(() => {
-    const now = Date.now()
-    for (const [key, data] of requests.entries()) {
-      if (now > data.resetTime) {
-        requests.delete(key)
+  const cleanupInterval = setInterval(
+    () => {
+      const now = Date.now()
+      for (const [key, data] of requests.entries()) {
+        if (now > data.resetTime) {
+          requests.delete(key)
+        }
       }
-    }
-  }, Math.max(windowMs, 60000)) // At least every minute
+    },
+    Math.max(windowMs, 60000),
+  ) // At least every minute
 
   // Prevent interval from keeping the process alive
   if (cleanupInterval.unref) {
     cleanupInterval.unref()
   }
 
-  return new Elysia({ name })
-    .onBeforeHandle((ctx) => {
-      const key = keyGenerator(ctx)
-      const now = Date.now()
-      const entry = requests.get(key)
+  return new Elysia({ name }).onBeforeHandle({ as: 'scoped' }, (ctx) => {
+    const key = keyGenerator(ctx)
+    const now = Date.now()
+    const entry = requests.get(key)
 
-      if (entry) {
-        if (now > entry.resetTime) {
-          // Reset window
-          requests.set(key, { count: 1, resetTime: now + windowMs })
-        } else if (entry.count >= maxRequests) {
-          // Rate limit exceeded
-          ;(ctx as { set: { status: number } }).set.status = 429
-          return {
-            success: false,
-            error: 'RATE_LIMIT_EXCEEDED',
-            message
-          }
-        } else {
-          // Increment count
-          entry.count++
+    if (entry) {
+      if (now > entry.resetTime) {
+        // Reset window
+        requests.set(key, { count: 1, resetTime: now + windowMs })
+      } else if (entry.count >= maxRequests) {
+        // Rate limit exceeded
+        ;(ctx as { set: { status: number } }).set.status = 429
+        return {
+          success: false,
+          error: 'RATE_LIMIT_EXCEEDED',
+          message,
         }
       } else {
-        // First request
-        requests.set(key, { count: 1, resetTime: now + windowMs })
+        // Increment count
+        entry.count++
       }
-    })
+    } else {
+      // First request
+      requests.set(key, { count: 1, resetTime: now + windowMs })
+    }
+    return undefined
+  })
 }
 
 /**
@@ -202,17 +234,15 @@ export function createRateLimit(options: {
  * app.use(protectedRoute).get('/protected', () => 'Protected content')
  * ```
  */
-export function composeMiddleware(options: {
-  name: string
-  middlewares: Elysia[]
-}) {
-  let composed = new Elysia({ name: options.name })
+export function composeMiddleware(options: { name: string; middlewares: AnyElysia[] }) {
+  let composed: AnyElysia = new Elysia({ name: options.name })
 
   for (const middleware of options.middlewares) {
     composed = composed.use(middleware)
   }
 
-  return composed
+  // Leva os hooks dos middlewares um nível acima: para quem usa o composto.
+  return composed.as('scoped')
 }
 
 /**

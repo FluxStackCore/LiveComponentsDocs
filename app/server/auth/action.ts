@@ -1,0 +1,64 @@
+/**
+ * Login dentro de uma Server Action, com as mesmas contas e regras das rotas `/api/auth`.
+ *
+ *   const user = await currentUser()
+ *   if (!user) redirect('/entrar')
+ */
+import { currentRequest } from '@core/plugins/built-in/rsc/action-context'
+import { ACCOUNT_LIMITS, attemptLogin, registerUser, type LoginResult, type RegisterResult } from './accounts'
+import type { Authenticatable, Guard, RequestContext } from './contracts'
+import { getAuthManager } from './index'
+
+export { ACCOUNT_LIMITS }
+
+/** A requisição da ação, ou da página por pessoa, no formato que o auth usa (guards e `accounts.ts`). */
+export function actionContext(): RequestContext {
+  const { cookies, headers, ip } = currentRequest()
+  return {
+    headers: Object.fromEntries(headers),
+    cookie: new Proxy<RequestContext['cookie']>(
+      {},
+      {
+        get(_target, name) {
+          const value = typeof name === 'string' ? cookies.get(name) : undefined
+          return typeof name !== 'string' || value === undefined
+            ? undefined
+            : { value, set: (options: Parameters<typeof cookies.set>[2]) => cookies.set(name, value, options) }
+        },
+      },
+    ),
+    setCookie: (name, value, options) => cookies.set(name, value, options),
+    removeCookie: (name) => cookies.delete(name),
+    ip,
+  }
+}
+
+/**
+ * Uma ação é chamada pela página, e o que o navegador manda de volta sozinho é o cookie.
+ * Por isso aqui vale o guard `session` mesmo num app cujo padrão é `token`
+ * (AUTH_DEFAULT_GUARD): com `token`, o login daria certo e ninguém ficaria logado.
+ */
+export const ACTION_GUARD = 'session'
+
+/** Guard desta requisição: `login()`, `logout()`, `user()`. */
+export function actionGuard(name = ACTION_GUARD): Guard {
+  return getAuthManager().freshGuard(name, actionContext())
+}
+
+/** Entra com e-mail e senha, com limite de tentativas. */
+export function login(credentials: Parameters<typeof attemptLogin>[0]): Promise<LoginResult> {
+  return attemptLogin(credentials, actionContext(), ACTION_GUARD)
+}
+
+/** Cria a conta e já entra nela, com limite de contas por endereço. */
+export function register(data: Parameters<typeof registerUser>[0]): Promise<RegisterResult> {
+  return registerUser(data, actionContext(), ACTION_GUARD)
+}
+
+/**
+ * Quem está logado, ou null. Confira em TODA ação que exige login: ela é um endpoint público.
+ * Vale também no render de uma página com `export const cache = false`; nas outras, lança.
+ */
+export function currentUser(): Promise<Authenticatable | null> {
+  return actionGuard().user()
+}

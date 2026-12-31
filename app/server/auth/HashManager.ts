@@ -11,6 +11,8 @@
  * ```
  */
 
+import { processSingleton } from '@core/utils/process-singleton'
+
 export type HashAlgorithm = 'bcrypt' | 'argon2id'
 
 export interface HashOptions {
@@ -61,6 +63,14 @@ export class HashManager {
     return Bun.password.verify(plaintext, hash)
   }
 
+  private decoy: Promise<string> | undefined
+
+  /** Gasta o tempo de um `check` quando não há usuário: a demora não revela quais e-mails têm conta. */
+  async checkNothing(plaintext: string): Promise<void> {
+    this.decoy ??= this.make(crypto.randomUUID())
+    await this.check(plaintext, await this.decoy)
+  }
+
   /**
    * Verifica se o hash precisa ser re-gerado.
    * Útil para migrar de bcrypt → argon2 ou mudar rounds.
@@ -74,9 +84,9 @@ export class HashManager {
         return true // Hash não é bcrypt, precisa migrar
       }
       // Verificar rounds: $2b$10$ → rounds = 10
-      const roundsMatch = hash.match(/^\$2[ab]\$(\d+)\$/)
-      if (roundsMatch) {
-        const currentRounds = parseInt(roundsMatch[1], 10)
+      const rounds = hash.match(/^\$2[ab]\$(\d+)\$/)?.[1]
+      if (rounds !== undefined) {
+        const currentRounds = parseInt(rounds, 10)
         return currentRounds !== this.bcryptRounds
       }
       return false
@@ -95,18 +105,15 @@ export class HashManager {
   }
 }
 
-/** Instância global do hash manager (configurada no boot) */
-let hashInstance: HashManager | null = null
+/** Configurado no boot; o mesmo nas Server Actions, que rodam em outra cópia deste módulo. */
+const current = processSingleton<{ manager?: HashManager }>('hash', () => ({}))
 
 export function getHashManager(): HashManager {
-  if (!hashInstance) {
-    hashInstance = new HashManager()
-  }
-  return hashInstance
+  return (current.manager ??= new HashManager())
 }
 
 export function setHashManager(manager: HashManager): void {
-  hashInstance = manager
+  current.manager = manager
 }
 
 /** Atalho para uso direto */
@@ -116,6 +123,9 @@ export const Hash = {
   },
   async check(plaintext: string, hash: string): Promise<boolean> {
     return getHashManager().check(plaintext, hash)
+  },
+  async checkNothing(plaintext: string): Promise<void> {
+    return getHashManager().checkNothing(plaintext)
   },
   needsRehash(hash: string): boolean {
     return getHashManager().needsRehash(hash)

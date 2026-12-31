@@ -12,13 +12,10 @@
  * Tokens são armazenados no cache com referência ao userId.
  */
 
-import type {
-  Guard,
-  Authenticatable,
-  UserProvider,
-  RequestContext,
-} from '../contracts'
+import type { Guard, Authenticatable, UserProvider, RequestContext } from '../contracts'
+import { Hash } from '../HashManager'
 import type { CacheDriver } from '@server/cache/contracts'
+import { addToUserList, takeUserList } from '../userList'
 
 interface StoredToken {
   userId: string | number
@@ -32,6 +29,7 @@ export class TokenGuard implements Guard {
   private cache: CacheDriver
   private request: RequestContext | null = null
   private tokenTtl: number
+  private maxPerUser: number
 
   /** Cache do usuário para a request atual */
   private resolvedUser: Authenticatable | null | undefined = undefined
@@ -43,17 +41,21 @@ export class TokenGuard implements Guard {
     name: string,
     provider: UserProvider,
     cache: CacheDriver,
-    tokenTtlSeconds: number = 86400 // 24h default
+    tokenTtlSeconds: number = 86400, // 24h default
+    maxPerUser: number = 20, // 0 = sem teto
   ) {
     this.name = name
     this.provider = provider
     this.cache = cache
     this.tokenTtl = tokenTtlSeconds
+    this.maxPerUser = maxPerUser
   }
 
   setRequest(context: RequestContext): void {
     this.request = context
     this.resolvedUser = undefined
+    // Nunca carregar um token plain-text de uma request anterior para a próxima.
+    this._lastGeneratedToken = null
   }
 
   async user(): Promise<Authenticatable | null> {
@@ -104,7 +106,10 @@ export class TokenGuard implements Guard {
   async attempt(credentials: Record<string, unknown>): Promise<Authenticatable | null> {
     // 1. Buscar user
     const user = await this.provider.retrieveByCredentials(credentials)
-    if (!user) return null
+    if (!user) {
+      await Hash.checkNothing(String(credentials.password ?? ''))
+      return null
+    }
 
     // 2. Validar password
     const valid = await this.provider.validateCredentials(user, credentials)
@@ -125,15 +130,14 @@ export class TokenGuard implements Guard {
     const tokenData: StoredToken = {
       userId: user.getAuthId(),
       createdAt: Date.now(),
-      expiresAt: this.tokenTtl > 0 ? Date.now() + (this.tokenTtl * 1000) : null,
+      expiresAt: this.tokenTtl > 0 ? Date.now() + this.tokenTtl * 1000 : null,
     }
     await this.cache.set(`auth_token:${hashedToken}`, tokenData, this.tokenTtl || undefined)
 
-    // Armazenar lista de tokens do user (para revogação em massa)
-    const userTokensKey = `user_tokens:${user.getAuthId()}`
-    const existingTokens = await this.cache.get<string[]>(userTokensKey) ?? []
-    existingTokens.push(hashedToken)
-    await this.cache.set(userTokensKey, existingTokens)
+    // Anotar na lista do usuário (para revogar todos) e revogar os mais antigos além do teto
+    const list = this.tokensOf(user.getAuthId())
+    const excess = await addToUserList(list, hashedToken, this.maxPerUser, this.tokenTtl || undefined)
+    for (const old of excess) await this.cache.delete(list.entryKey(old))
 
     // Cache do user
     this.resolvedUser = user
@@ -163,18 +167,23 @@ export class TokenGuard implements Guard {
    * Revoga todos os tokens de um usuário.
    */
   async revokeAllTokens(userId: string | number): Promise<void> {
-    const userTokensKey = `user_tokens:${userId}`
-    const tokens = await this.cache.get<string[]>(userTokensKey) ?? []
-
-    for (const hashedToken of tokens) {
-      await this.cache.delete(`auth_token:${hashedToken}`)
-    }
-    await this.cache.delete(userTokensKey)
+    const list = this.tokensOf(userId)
+    for (const hashedToken of await takeUserList(list)) await this.cache.delete(list.entryKey(hashedToken))
   }
 
-  /** Retorna o último token gerado (para a response após login) */
+  private tokensOf(userId: string | number) {
+    return { cache: this.cache, key: `user_tokens:${userId}`, entryKey: (hashed: string) => `auth_token:${hashed}` }
+  }
+
+  /**
+   * Retorna o último token gerado (para a response após login) e o **descarta**
+   * imediatamente da memória da instância (one-shot). Evita que o token plain-text
+   * permaneça acessível (debuggers, logs, memory dumps) após ser consumido.
+   */
   getLastGeneratedToken(): string | null {
-    return this._lastGeneratedToken ?? null
+    const token = this._lastGeneratedToken ?? null
+    this._lastGeneratedToken = null
+    return token
   }
 
   /** Extrai Bearer token do header Authorization */
@@ -192,7 +201,7 @@ export class TokenGuard implements Guard {
     const bytes = new Uint8Array(32)
     crypto.getRandomValues(bytes)
     return Array.from(bytes)
-      .map(b => b.toString(16).padStart(2, '0'))
+      .map((b) => b.toString(16).padStart(2, '0'))
       .join('')
   }
 

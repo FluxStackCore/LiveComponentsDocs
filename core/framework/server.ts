@@ -1,18 +1,92 @@
-import { Elysia, type AnyElysia } from "elysia"
-import type { FluxStackConfig, FluxStackContext } from "@core/types"
-import type { FluxStack, PluginContext, PluginUtils, PluginConfigSchema, PluginHook } from "@core/plugins/types"
-import { PluginRegistry, PluginManager } from "@fluxstack/plugin-kit"
-import { fluxStackConfig } from "@config"
-import { getEnvironmentInfo } from "@core/config"
-import { logger, type Logger } from "@core/utils/logger"
-import { displayStartupBanner, type StartupInfo } from "@core/utils/logger/startup-banner"
-import { liveServer } from "@core/server/live"
-import { FluxStackError } from "@core/utils/errors"
-import { createTimer, formatBytes, isProduction, isDevelopment } from "@core/utils/helpers"
-import { createHash } from "crypto"
-import { createPluginUtils } from "@fluxstack/plugin-kit"
-import { pluginClientHooks } from "@core/server/plugin-client-hooks"
-import type { Plugin } from "@core/plugins"
+import { Elysia, ElysiaCustomStatusResponse, StatusMap, type AnyElysia } from 'elysia'
+import type { FluxStackConfig, FluxStackContext } from '@core/types'
+import type { FluxStack, PluginContext, PluginUtils, PluginConfigSchema, PluginHook } from '@core/plugins/types'
+import { PluginRegistry, PluginManager } from '@fluxstack/plugin-kit'
+import { csrfConfig, fluxStackConfig } from '@config'
+import { getEnvironmentInfo } from '@core/config'
+import { logger, type Logger, flushRequestLog } from '@core/utils/logger'
+import { displayStartupBanner, type StartupInfo } from '@core/utils/logger/startup-banner'
+import { liveServer } from '@core/server/live'
+import { FluxStackError } from '@core/utils/errors'
+import { createTimer, formatBytes, isProduction, isDevelopment } from '@core/utils/helpers'
+import { createHash } from 'crypto'
+import { createPluginUtils } from '@fluxstack/plugin-kit'
+import { pluginClientHooks } from '@core/server/plugin-client-hooks'
+import { buildCorsHeaders, isPreflight } from '@core/framework/cors'
+import { resolveClientIP, trustedProxyHops } from '@core/utils/client-ip'
+import { csrfCookieOptions } from '@core/utils/csrf-cookie'
+import { describeError } from '@core/utils/describe-error'
+import { assertPortFree } from './port'
+import { handleProcessLifecycle } from './process-lifecycle'
+import { compressApiResponse } from '../server/http/api-compression'
+import { validationResponse } from './validation-error'
+import { isPageRoute } from '@core/utils/page-route'
+import { currentScope } from '@core/utils/request-scope'
+import { serverLog } from '@core/utils/server-log'
+import { afterTasks } from '@core/server/after'
+import { jobs } from '@core/server/jobs'
+import { errorsSent, observeRequest, reportError } from '@core/server/monitoring'
+import { assertProductionSecretsFromEnv } from '@core/utils/production-secrets'
+import type { Plugin } from '@core/plugins'
+
+/** Plugin que implementa um hook, pronto para chamar. */
+interface HookEntry {
+  name: string
+  plugin: FluxStack.Plugin
+  fn: (context: unknown) => unknown
+}
+
+/** Define `obj[key]` calculado só no primeiro acesso (depois vira valor comum, gravável). */
+function defineLazy<V>(obj: object, key: string, compute: () => V): void {
+  Object.defineProperty(obj, key, {
+    configurable: true,
+    enumerable: true,
+    get() {
+      const value = compute()
+      Object.defineProperty(obj, key, { value, writable: true, configurable: true, enumerable: true })
+      return value
+    },
+    set(value: V) {
+      Object.defineProperty(obj, key, { value, writable: true, configurable: true, enumerable: true })
+    },
+  })
+}
+
+function headersToRecord(headers: Headers): Record<string, string> {
+  const out: Record<string, string> = {}
+  headers.forEach((value, key) => {
+    out[key] = value
+  })
+  return out
+}
+
+/** Lê o corpo JSON (clone, para a rota ainda poder ler). Não-JSON ou inválido → undefined. */
+async function readJsonBody(request: Request): Promise<unknown> {
+  if (request.method === 'GET' || request.method === 'HEAD') return undefined
+  if (!request.headers.get('content-type')?.includes('application/json')) return undefined
+  try {
+    return await request.clone().json()
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Pedidos que nenhum outro site consegue forjar, porque a credencial vai num header que o
+ * navegador não envia sozinho: `Authorization: Bearer` (webhooks, apps) e o token da conexão
+ * no envio dos Live Components por SSE ou HTTP. Quem confere a credencial é a própria rota.
+ */
+function isUnforgeable(path: string, request: Request): boolean {
+  if (/^bearer /i.test(request.headers.get('authorization') ?? '')) return !request.headers.has('cookie')
+  return /^\/api\/live\/(sse\/send|http\/(send|close))$/.test(path) && request.headers.has('x-live-session')
+}
+
+/** Status que a rota devolveu: numa `Response`, em `status(422, …)` ou em `set.status` (número ou nome). */
+function responseStatus(response: unknown, status: number | string | undefined): number {
+  if (response instanceof Response) return response.status
+  const own = response instanceof ElysiaCustomStatusResponse ? response.code : status
+  return typeof own === 'string' ? (StatusMap[own as keyof typeof StatusMap] ?? 200) : own || 200
+}
 
 export class FluxStackFramework {
   private app: Elysia
@@ -21,8 +95,12 @@ export class FluxStackFramework {
   private pluginManager: PluginManager
   private pluginContext: PluginContext
   private isStarted: boolean = false
-  private requestTimings: Map<string, number> = new Map()
-  private _originalStderrWrite?: typeof process.stderr.write
+  /** GETs que o próprio servidor faz para responder um HEAD: não vão para o log de pedidos. */
+  private headProbes = new WeakSet<Request>()
+  /** Plugins que implementam cada hook, na ordem de carga. Recalculado ao registrar plugins. */
+  private hookCache = new Map<PluginHook, HookEntry[]>()
+  /** Algum plugin declarou `requestBody: true`? (null = recalcular) */
+  private bodyNeeded: boolean | null = null
 
   /** Access typed config from context (config is stored as unknown to avoid circular deps) */
   private get cfg(): import('@config').FluxStackConfig {
@@ -45,35 +123,17 @@ export class FluxStackFramework {
   }
 
   /**
-   * Extract client IP from request headers (supports proxies)
+   * IP do cliente para logs. Headers de proxy (X-Forwarded-For etc.) só com
+   * TRUST_PROXY=true; senão o IP do socket via `server.requestIP()` do Bun.
    */
   private getClientIP(request: Request): string {
-    // Check common proxy headers in order of priority
-    const xForwardedFor = request.headers.get('x-forwarded-for')
-    if (xForwardedFor) {
-      // x-forwarded-for can contain multiple IPs, take the first (original client)
-      return xForwardedFor.split(',')[0].trim()
+    let socketAddress: string | undefined
+    try {
+      socketAddress = this.app.server?.requestIP(request)?.address
+    } catch {
+      socketAddress = undefined
     }
-
-    const xRealIP = request.headers.get('x-real-ip')
-    if (xRealIP) {
-      return xRealIP.trim()
-    }
-
-    const cfConnectingIP = request.headers.get('cf-connecting-ip')
-    if (cfConnectingIP) {
-      return cfConnectingIP.trim()
-    }
-
-    // Fallback: try to get from Bun's server socket (if available)
-    // This is set by Bun when running in server mode
-    const requestWithSocket = request as Request & { ip?: string; remoteAddress?: string }
-    const socketIP = requestWithSocket.ip || requestWithSocket.remoteAddress
-    if (socketIP) {
-      return socketIP
-    }
-
-    return '127.0.0.1'
+    return resolveClientIP(request, { trustProxy: trustedProxyHops(), socketAddress })
   }
 
   constructor(config?: Partial<FluxStackConfig>) {
@@ -86,16 +146,16 @@ export class FluxStackFramework {
       isDevelopment: envInfo.isDevelopment,
       isProduction: envInfo.isProduction,
       isTest: envInfo.isTest,
-      environment: envInfo.name
+      environment: envInfo.name,
     }
 
     this.app = new Elysia()
-    this.pluginRegistry = new PluginRegistry()
+    // Pass the plugins config slice so the registry can enforce the npm plugin
+    // whitelist at registration time (including `.use()`), not just discovery.
+    this.pluginRegistry = new PluginRegistry({ settings: fullConfig.plugins })
 
     // Execute onConfigLoad hooks will be called during plugin initialization
     // We defer this until plugins are loaded in initializeAutomaticPlugins()
-
-
 
     // Create plugin utilities
     const pluginUtils: PluginUtils = {
@@ -111,7 +171,10 @@ export class FluxStackFramework {
         const result = { ...target }
         for (const key in source) {
           if (source[key] && typeof source[key] === 'object' && !Array.isArray(source[key])) {
-            result[key] = pluginUtils.deepMerge(result[key] as Record<string, unknown> || {}, source[key] as Record<string, unknown>)
+            result[key] = pluginUtils.deepMerge(
+              (result[key] as Record<string, unknown>) || {},
+              source[key] as Record<string, unknown>,
+            )
           } else {
             result[key] = source[key]
           }
@@ -120,7 +183,7 @@ export class FluxStackFramework {
       },
       validateSchema: (data: Record<string, unknown>, schema: PluginConfigSchema) => {
         return createPluginUtils(logger).validateSchema(data, schema)
-      }
+      },
     }
 
     // Create plugin-compatible logger
@@ -135,7 +198,7 @@ export class FluxStackFramework {
       request: (method: string, path: string, status?: number, duration?: number, ip?: string) =>
         logger.request(method, path, status, duration, ip),
       plugin: (pluginName: string, message: string, meta?: unknown) => logger.plugin(pluginName, message, meta),
-      framework: (message: string, meta?: unknown) => logger.framework(message, meta)
+      framework: (message: string, meta?: unknown) => logger.framework(message, meta),
     }
 
     this.pluginContext = {
@@ -144,8 +207,8 @@ export class FluxStackFramework {
       app: this.app,
       utils: pluginUtils,
       clientHooks: {
-        register: (hookName: string, jsCode: string) => pluginClientHooks.register(hookName, jsCode)
-      }
+        register: (hookName: string, jsCode: string) => pluginClientHooks.register(hookName, jsCode),
+      },
     }
 
     // Initialize plugin manager.
@@ -158,22 +221,26 @@ export class FluxStackFramework {
       settings: fullConfig.plugins,
       logger: pluginLogger,
       clientHooks: {
-        register: (hookName: string, jsCode: string) =>
-          pluginClientHooks.register(hookName, jsCode)
+        register: (hookName: string, jsCode: string) => pluginClientHooks.register(hookName, jsCode),
       },
-      app: this.app
+      app: this.app,
     })
 
+    serverLog.warn = (message) => logger.warn(message)
+    serverLog.error = (message) => logger.error(message)
+
+    this.setupRequestScope()
     this.setupCors()
     this.setupSecurityHeaders()
     this.setupHeadHandler()
     this.setupElysiaHeadBugFilter()
     this.setupHooks()
+    if (this.cfg.server.compression && this.cfg.app.env === 'production') this.app.mapResponse(compressApiResponse)
     this.setupErrorHandling()
 
     logger.debug('FluxStack framework initialized', {
       environment: envInfo.name,
-      port: fullConfig.server.port
+      port: fullConfig.server.port,
     })
   }
 
@@ -196,18 +263,17 @@ export class FluxStackFramework {
       const configLoadContext = {
         config: this.context.config as import('@config').FluxStackConfig,
         envVars: process.env as Record<string, string | undefined>,
-        configPath: undefined
       }
 
       const loadOrder = this.pluginRegistry.getLoadOrder()
       for (const pluginName of loadOrder) {
         const plugin = this.pluginRegistry.get(pluginName)
-        if (plugin && plugin.onConfigLoad) {
+        if (plugin?.onConfigLoad) {
           try {
             await plugin.onConfigLoad(configLoadContext)
           } catch (error) {
             logger.error(`Plugin '${pluginName}' onConfigLoad hook failed`, {
-              error: error instanceof Error ? error.message : String(error)
+              error: error instanceof Error ? error.message : String(error),
             })
           }
         }
@@ -217,69 +283,85 @@ export class FluxStackFramework {
       logger.debug('Automatic plugins loaded successfully', {
         pluginCount: stats.totalPlugins,
         enabledPlugins: stats.enabledPlugins,
-        disabledPlugins: stats.disabledPlugins
+        disabledPlugins: stats.disabledPlugins,
       })
     } catch (error) {
       logger.error('Failed to initialize automatic plugins', { error })
     }
   }
 
+  /** Por fora de tudo: id, tempo e `after()` valem também para páginas, recusas e erros. */
+  private setupRequestScope() {
+    this.app.wrap(((handle: (request: Request) => unknown, request: Request) =>
+      // O GET que responde um HEAD já está dentro do pedido.
+      this.headProbes.has(request)
+        ? handle
+        : (received: Request) =>
+            observeRequest(
+              received,
+              () => handle(received),
+              (response) => this.logMissed(received, response),
+            )) as unknown as Parameters<Elysia['wrap']>[0])
+
+    // Antes da validação e do `auth()`: o que eles recusam não chega ao `onAfterHandle`.
+    this.app.onTransform(({ route }) => {
+      const scope = currentScope()
+      if (scope && route !== '*') scope.route ??= route
+    })
+  }
+
   private setupCors() {
     const cors = this.cfg.cors
 
     this.app
-      .onRequest(({ set }) => {
-        set.headers["Access-Control-Allow-Origin"] = (cors.origins ?? []).join(", ") || "*"
-        set.headers["Access-Control-Allow-Methods"] = (cors.methods ?? []).join(", ") || "*"
-        set.headers["Access-Control-Allow-Headers"] = (cors.headers ?? []).join(", ") || "*"
-        if (cors.credentials) {
-          set.headers["Access-Control-Allow-Credentials"] = "true"
+      .onRequest(({ request, set }) => {
+        // Reflete UM Origin da allowlist + Vary: Origin (ver core/framework/cors.ts).
+        const info = {
+          origin: request.headers.get('origin'),
+          method: request.method,
+          requestMethod: request.headers.get('access-control-request-method'),
+          requestHeaders: request.headers.get('access-control-request-headers'),
         }
+        const corsHeaders = buildCorsHeaders(info, cors)
+        for (const [k, v] of Object.entries(corsHeaders)) set.headers[k] = v
+
+        // Preflight: responde aqui (204), antes dos hooks de plugin/rotas.
+        if (isPreflight(info)) {
+          // (set.headers já tem os headers CORS; o Elysia os mescla na Response)
+          return new Response(null, { status: 204 })
+        }
+        return undefined
       })
-      .options("*", ({ set }) => {
-        set.status = 200
-        return ""
+      .options('*', ({ set }) => {
+        // OPTIONS que não é preflight CORS
+        set.status = 204
+        return ''
       })
   }
 
   private setupSecurityHeaders() {
-    // Security headers middleware — protects against common web vulnerabilities
-    this.app.onBeforeHandle(({ set }) => {
+    // Headers de segurança básicos. Em onRequest (não onBeforeHandle) para valer
+    // também nas respostas devolvidas cedo por plugins (onBeforeRoute: RSC, Vite
+    // proxy, static) — o Elysia mescla `set.headers` nessas respostas.
+    // CSP fica a cargo do app (depende de scripts/estilos inline do Vite em dev).
+    this.app.onRequest(({ set }) => {
       set.headers['X-Content-Type-Options'] = 'nosniff'
       set.headers['X-Frame-Options'] = 'DENY'
       set.headers['X-XSS-Protection'] = '0' // Deprecated, CSP is better
       set.headers['Referrer-Policy'] = 'strict-origin-when-cross-origin'
-      // CSP is intentionally not set here — apps should configure it per their needs
+      const id = currentScope()?.id
+      if (id) set.headers['X-Request-Id'] = id
     })
   }
 
   private setupHeadHandler() {
-    // Global HEAD handler to prevent Elysia's automatic HEAD conversion bug
-    this.app.head("*", ({ request, set }) => {
-      const url = this.parseRequestURL(request)
-
-      // Handle API routes
-      if (url.pathname.startsWith(this.cfg.server.apiPrefix)) {
-        set.status = 200
-        set.headers['Content-Type'] = 'application/json'
-        set.headers['Content-Length'] = '0'
-        return ""
-      }
-
-      // Handle static files (assume they're HTML if no extension)
-      const isStatic = url.pathname === '/' || !url.pathname.includes('.')
-      if (isStatic) {
-        set.status = 200
-        set.headers['Content-Type'] = 'text/html'
-        set.headers['Cache-Control'] = 'no-cache'
-        return ""
-      }
-
-      // Handle other file types
-      set.status = 200
-      set.headers['Content-Type'] = 'application/octet-stream'
-      set.headers['Content-Length'] = '0'
-      return ""
+    // HEAD é um GET sem o corpo: mesmo status e mesmos headers. Quem tira o corpo é o Bun, que assim
+    // informa o tamanho (se for conhecido) e cancela o que seria enviado aos poucos.
+    this.app.head('*', ({ request, set }) => {
+      const probe = new Request(this.parseRequestURL(request), { headers: request.headers })
+      this.headProbes.add(probe)
+      set.headers = {} // a resposta do GET já traz os headers de todo pedido
+      return this.app.handle(probe)
     })
   }
 
@@ -291,19 +373,22 @@ export class FluxStackFramework {
 
     // Store original stderr.write to restore if needed
     const originalStderrWrite = process.stderr.write
+    const writeOriginal = originalStderrWrite.bind(process.stderr)
 
     // Override stderr.write to filter Elysia HEAD bug errors
-    process.stderr.write = function (
+    process.stderr.write = (
       chunk: string | Uint8Array,
-      encoding?: BufferEncoding | ((error?: Error) => void),
-      callback?: (error?: Error) => void
-    ): boolean {
+      encoding?: BufferEncoding | ((error?: Error | null) => void),
+      callback?: (error?: Error | null) => void,
+    ): boolean => {
       const str = chunk.toString()
 
       // Filter out known Elysia HEAD bug error patterns
-      if (str.includes("TypeError: undefined is not an object (evaluating '_res.headers.set')") ||
-        str.includes("HEAD - / failed") ||
-        (str.includes("HEAD - ") && str.includes(" failed"))) {
+      if (
+        str.includes("TypeError: undefined is not an object (evaluating '_res.headers.set')") ||
+        str.includes('HEAD - / failed') ||
+        (str.includes('HEAD - ') && str.includes(' failed'))
+      ) {
         // Silently ignore these specific errors
         if (typeof encoding === 'function') {
           encoding() // encoding is actually the callback
@@ -315,175 +400,240 @@ export class FluxStackFramework {
 
       // Pass through all other stderr output
       if (typeof encoding === 'function') {
-        return (originalStderrWrite as Function).call(process.stderr, chunk, encoding)
+        return writeOriginal(chunk, encoding)
       } else {
-        return (originalStderrWrite as Function).call(process.stderr, chunk, encoding, callback)
+        return writeOriginal(chunk, encoding, callback)
       }
     }
 
-      // Store reference to restore original behavior if needed
-      this._originalStderrWrite = originalStderrWrite
+    // Store reference to restore original behavior if needed
+  }
+
+  /** Plugins que implementam `hook`, na ordem de carga (cacheado). */
+  private hooksFor(hook: PluginHook): HookEntry[] {
+    let entries = this.hookCache.get(hook)
+    if (!entries) {
+      entries = []
+      for (const name of this.pluginRegistry.getLoadOrder()) {
+        const plugin = this.pluginRegistry.get(name)
+        const fn = plugin?.[hook]
+        if (plugin && typeof fn === 'function') {
+          entries.push({ name, plugin, fn: fn as (context: unknown) => unknown })
+        }
+      }
+      this.hookCache.set(hook, entries)
+    }
+    return entries
+  }
+
+  /** Chamado quando o conjunto de plugins muda (registro, start). */
+  private invalidateHookCache(): void {
+    this.hookCache.clear()
+    this.bodyNeeded = null
+  }
+
+  private needsRequestBody(): boolean {
+    if (this.bodyNeeded === null) {
+      this.bodyNeeded = this.pluginRegistry.getAll().some((p) => (p as { requestBody?: boolean }).requestBody === true)
+    }
+    return this.bodyNeeded
+  }
+
+  /**
+   * Contexto de requisição para os hooks. `headers` e `query` são montados só
+   * se algum plugin ler; o corpo vem de `readBody()` (sob demanda, uma vez).
+   */
+  private createRequestContext(request: Request, url: URL) {
+    let bodyPromise: Promise<unknown> | undefined
+    const context = {
+      request,
+      path: url.pathname,
+      method: request.method,
+      params: {} as Record<string, string>,
+      body: undefined as unknown,
+      readBody: (): Promise<unknown> => (bodyPromise ??= readJsonBody(request)),
+      startTime: Date.now(),
+      handled: false,
+      response: undefined as Response | undefined,
+    } as {
+      request: Request
+      path: string
+      method: string
+      headers: Record<string, string>
+      query: Record<string, string>
+      params: Record<string, string>
+      body: unknown
+      readBody: () => Promise<unknown>
+      startTime: number
+      handled: boolean
+      response: Response | undefined
+      /** Marcado pelo rscPlugin: o envio veio comprovadamente deste site. */
+      originVerified?: boolean
+    }
+    defineLazy(context, 'headers', () => headersToRecord(request.headers))
+    defineLazy(context, 'query', () => Object.fromEntries(url.searchParams.entries()))
+    return context
   }
 
   private setupHooks() {
-    // Setup onRequest hook and onBeforeRoute hook
-    this.app.onRequest(async ({ request, set }) => {
-      const startTime = Date.now()
-      const url = this.parseRequestURL(request)
+    this.app.onRequest(async ({ request }) => {
+      const requestHooks = this.hooksFor('onRequest')
+      const validationHooks = this.hooksFor('onRequestValidation')
+      const routeHooks = this.hooksFor('onBeforeRoute')
+      // Caminho rápido: nenhum plugin quer ver a requisição antes da rota.
+      if (requestHooks.length === 0 && validationHooks.length === 0 && routeHooks.length === 0) return undefined
 
-      // Store start time for duration calculation (using request URL as key)
-      const requestKey = `${request.method}-${url.pathname}-${startTime}`
-      this.requestTimings.set(requestKey, startTime)
+      const requestContext = this.createRequestContext(request, this.parseRequestURL(request))
+      if (this.needsRequestBody()) requestContext.body = await requestContext.readBody()
 
-      // Store key in set.headers for retrieval in onAfterHandle
-      set.headers['x-request-timing-key'] = requestKey
+      // onRequest (logging, auth etc.)
+      if (requestHooks.length > 0) await this.runHooks(requestHooks, 'onRequest', requestContext)
 
-      const requestContext = {
-        request,
-        path: url.pathname,
-        method: request.method,
-        headers: (() => {
-          const headers: Record<string, string> = {}
-          request.headers.forEach((value: string, key: string) => {
-            headers[key] = value
-          })
-          return headers
-        })(),
-        query: Object.fromEntries(url.searchParams.entries()),
-        params: {},
-        body: undefined, // Will be populated if request has body
-        startTime,
-        handled: false,
-        response: undefined
-      }
-
-      // Try to parse body for validation
-      try {
-        if (request.method !== 'GET' && request.method !== 'HEAD') {
-          const contentType = request.headers.get('content-type')
-          if (contentType?.includes('application/json')) {
-            requestContext.body = await request.clone().json().catch(() => undefined)
-          }
-        }
-      } catch (error) {
-        // Ignore body parsing errors for now
-      }
-
-      // Execute onRequest hooks for all plugins first (logging, auth, etc.)
-      await this.executePluginHooks('onRequest', requestContext)
-
-      // Execute onRequestValidation hooks (for custom validation)
-      const validationContext = {
-        ...requestContext,
-        errors: [] as Array<{ field: string; message: string; code: string }>,
-        isValid: true
-      }
-      await this.executePluginHooks('onRequestValidation', validationContext)
-
-      // If validation failed, return error response
-      if (!validationContext.isValid && validationContext.errors.length > 0) {
-        return new Response(JSON.stringify({
-          success: false,
-          errors: validationContext.errors
-        }), {
-          status: 400,
-          headers: { 'Content-Type': 'application/json' }
+      // onRequestValidation (validação customizada)
+      if (validationHooks.length > 0) {
+        const validationContext = Object.assign(Object.create(requestContext) as typeof requestContext, {
+          errors: [] as Array<{ field: string; message: string; code: string }>,
+          isValid: true,
         })
+        // Uma conferência que quebrou não conferiu nada: recusa.
+        if (!(await this.runHooks(validationHooks, 'onRequestValidation', validationContext))) {
+          this.logEarlyResponse(request, requestContext.path, 500)
+          return Response.json({ success: false, error: 'INTERNAL_SERVER_ERROR' }, { status: 500 })
+        }
+        // Dispensam o token CSRF (as outras validações continuam valendo):
+        // - formulário de Server Action sem JavaScript, cuja origem o rscPlugin já conferiu;
+        // - envio dos Live Components por SSE/HTTP, que traz o token secreto da conexão num header.
+        const errors =
+          requestContext.originVerified || isUnforgeable(requestContext.path, request)
+            ? validationContext.errors.filter(({ field }) => field !== 'csrf')
+            : validationContext.errors
+        if (!validationContext.isValid && errors.length > 0) {
+          this.logEarlyResponse(request, requestContext.path, 400)
+          return new Response(JSON.stringify({ success: false, errors }), {
+            status: 400,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        }
       }
 
-      // Execute onBeforeRoute hooks - allow plugins to handle requests before routing
-      const handledResponse = await this.executePluginBeforeRouteHooks(requestContext)
-
-      // If a plugin handled the request, return the response
-      if (handledResponse) {
-        return handledResponse
+      // onBeforeRoute: plugins podem responder antes do roteamento (RSC, Vite, static)
+      if (routeHooks.length > 0) {
+        const handledResponse = await this.executePluginBeforeRouteHooks(requestContext, routeHooks)
+        if (handledResponse) {
+          // Módulos e assets do Vite são dezenas por página: só as páginas e as falhas vão para o log.
+          if (isPageRoute(requestContext.path) || handledResponse.status >= 400) {
+            this.logEarlyResponse(request, requestContext.path, handledResponse.status)
+          }
+          return handledResponse
+        }
       }
+      return undefined
     })
 
-    // Setup onAfterHandle hook (covers onBeforeResponse, onResponseTransform, onResponse)
-    this.app.onAfterHandle(async ({ request, response, set, path }) => {
-      const url = this.parseRequestURL(request)
-
-      // Retrieve start time using the timing key
-      const requestKey = set.headers['x-request-timing-key']
-      const startTime = requestKey ? this.requestTimings.get(String(requestKey)) : undefined
-      const duration = startTime ? Date.now() - startTime : 0
-
-      // Clean up timing entry
-      if (requestKey) {
-        this.requestTimings.delete(String(requestKey))
+    this.app.onAfterHandle(async ({ request, response, set, path, route }) => {
+      const scope = currentScope()
+      if (scope) {
+        scope.route ??= route // um HEAD já traz a do GET
+        scope.logged = true
       }
 
+      // O cookie da rota do plugin CSRF sai com os mesmos atributos do cookie das páginas.
+      const csrfCookie = set.cookie?.[csrfConfig.cookieName]
+      if (csrfCookie) Object.assign(csrfCookie, csrfCookieOptions(request))
+
+      const duration = this.elapsed()
+
+      const afterRouteHooks = this.hooksFor('onAfterRoute')
+      const beforeResponseHooks = this.hooksFor('onBeforeResponse')
+      const transformHooks = this.hooksFor('onResponseTransform')
+      const responseHooks = this.hooksFor('onResponse')
+      const logRequests = this.cfg.server.enableRequestLogging !== false && !this.headProbes.has(request)
+      const hasHooks =
+        afterRouteHooks.length + beforeResponseHooks.length + transformHooks.length + responseHooks.length > 0
+
+      // Caminho rápido: sem hooks de resposta nem log → nada a fazer.
+      if (!hasHooks && !logRequests) return response
+
+      const statusCode = responseStatus(response, set.status)
       let currentResponse = response
 
-      // Create response context
-      const responseContext = {
-        request,
-        path: url.pathname,
-        method: request.method,
-        headers: (() => {
-          const headers: Record<string, string> = {}
-          request.headers.forEach((value: string, key: string) => {
-            headers[key] = value
-          })
-          return headers
-        })(),
-        query: Object.fromEntries(url.searchParams.entries()),
-        params: {},
-        response: currentResponse,
-        statusCode: Number((currentResponse instanceof Response ? currentResponse.status : undefined) || set.status || 200),
-        duration,
-        startTime
-      }
-
-      // Execute onAfterRoute hooks (route was matched, params available)
-      const routeContext = {
-        ...responseContext,
-        route: path || url.pathname,
-        handler: undefined
-      }
-      await this.executePluginHooks('onAfterRoute', routeContext)
-
-      // Execute onBeforeResponse hooks (can modify headers, response)
-      await this.executePluginHooks('onBeforeResponse', responseContext)
-      currentResponse = responseContext.response
-
-      // Execute onResponseTransform hooks (can transform response body)
-      const transformContext = {
-        ...responseContext,
-        response: currentResponse,
-        transformed: false,
-        originalResponse: currentResponse
-      }
-      await this.executePluginHooks('onResponseTransform', transformContext)
-
-      // Use transformed response if any plugin transformed it
-      if (transformContext.transformed && transformContext.response) {
-        currentResponse = transformContext.response
+      if (hasHooks) {
+        const url = this.parseRequestURL(request)
+        // `response` aqui é o valor devolvido pela rota (Response ou objeto comum)
+        type ResponseHookContext = Omit<ReturnType<FluxStackFramework['createRequestContext']>, 'response'> & {
+          response: unknown
+          statusCode: number
+          duration: number
+        }
+        const responseContext: ResponseHookContext = Object.assign(this.createRequestContext(request, url), {
+          statusCode,
+          duration,
+          startTime: Date.now() - duration,
+        })
         responseContext.response = currentResponse
+
+        if (afterRouteHooks.length > 0) {
+          const routeContext = Object.assign(Object.create(responseContext) as typeof responseContext, {
+            route: path || url.pathname,
+            handler: undefined,
+          })
+          await this.runHooks(afterRouteHooks, 'onAfterRoute', routeContext)
+        }
+
+        if (beforeResponseHooks.length > 0) {
+          await this.runHooks(beforeResponseHooks, 'onBeforeResponse', responseContext)
+          currentResponse = responseContext.response
+        }
+
+        if (transformHooks.length > 0) {
+          const transformContext = Object.assign(Object.create(responseContext) as typeof responseContext, {
+            response: currentResponse,
+            transformed: false,
+            originalResponse: currentResponse,
+          })
+          await this.runHooks(transformHooks, 'onResponseTransform', transformContext)
+          if (transformContext.transformed && transformContext.response) {
+            currentResponse = transformContext.response
+            responseContext.response = currentResponse
+          }
+        }
+
+        if (logRequests) logger.request(request.method, path, statusCode, duration, this.getClientIP(request))
+
+        if (responseHooks.length > 0) await this.runHooks(responseHooks, 'onResponse', responseContext)
+      } else {
+        logger.request(request.method, path, statusCode, duration, this.getClientIP(request))
       }
 
-      // Log the request automatically (if not disabled in config)
-      if (this.cfg.server.enableRequestLogging !== false) {
-        // Ensure status is always a number (HTTP status code)
-        const status = typeof responseContext.statusCode === 'number'
-          ? responseContext.statusCode
-          : Number(set.status) || 200
-
-        const clientIP = this.getClientIP(request)
-        logger.request(request.method, url.pathname, status, duration, clientIP)
-      }
-
-      // Execute onResponse hooks for all plugins (final logging, metrics)
-      await this.executePluginHooks('onResponse', responseContext)
-
-      // Return the potentially transformed response
       return currentResponse
     })
   }
 
+  /** Ms desde a chegada do pedido em andamento. */
+  private elapsed(): number {
+    const start = currentScope()?.startedAt
+    return start === undefined ? 0 : Math.round(performance.now() - start)
+  }
+
+  /** O 401 do `auth()`: o Elysia responde direto, sem passar por hook nenhum daqui. */
+  private logMissed(request: Request, response: unknown): void {
+    const scope = currentScope()
+    if (scope?.route === undefined || scope.logged || !(response instanceof Response)) return
+    this.logEarlyResponse(request, this.parseRequestURL(request).pathname, response.status)
+  }
+
+  /** Log do que não passa pelo `onAfterHandle`: páginas, recusas e erros. */
+  private logEarlyResponse(request: Request, path: string, status: number): void {
+    const scope = currentScope()
+    if (scope) scope.logged = true
+    if (this.cfg.server.enableRequestLogging === false || this.headProbes.has(request)) return
+    logger.request(request.method, path, status, this.elapsed(), this.getClientIP(request))
+  }
+
   private setupErrorHandling() {
-    this.app.onError(async ({ error, request, code, set }) => {
+    this.app.onError(async ({ error, request, code, set, route }) => {
+      const scope = currentScope()
+      if (scope && code !== 'NOT_FOUND') scope.route ??= route
       const url = this.parseRequestURL(request)
 
       // Let plugins handle errors first (e.g. Vite SPA fallback)
@@ -493,7 +643,7 @@ export class FluxStackFramework {
         method: request.method,
         error: error instanceof Error ? error : new Error(String(error)),
         handled: false,
-        startTime: Date.now()
+        startTime: Date.now(),
       }
 
       const handledResponse = await this.executePluginErrorHooks(errorContext)
@@ -501,63 +651,67 @@ export class FluxStackFramework {
         return handledResponse
       }
 
-      // For Elysia's own errors (validation, not found, parse), let them pass through
-      // Elysia sets proper status codes and messages natively
-      if (code === 'VALIDATION' || code === 'PARSE' || code === 'NOT_FOUND') {
+      if (code === 'VALIDATION') {
+        this.logEarlyResponse(request, url.pathname, error.status)
+        set.status = error.status
+        return validationResponse(error)
+      }
+
+      // Not found and parse: Elysia sets proper status codes and messages natively
+      if (code === 'PARSE' || code === 'NOT_FOUND') {
+        this.logEarlyResponse(request, url.pathname, error.status)
         return
       }
 
       // For FluxStackErrors, use their status code and message
       if (error instanceof FluxStackError) {
+        if (error.statusCode >= 500) reportError(error, { source: 'route' })
         set.status = error.statusCode
+        this.logEarlyResponse(request, url.pathname, error.statusCode)
         return {
           error: error.code,
           message: error.userMessage || error.message,
-          ...(this.context.isDevelopment && { stack: error.stack })
+          ...(this.context.isDevelopment && { stack: error.stack }),
         }
       }
 
-      // Log unexpected errors (actual 500s)
-      logger.error(`Unhandled error: ${error instanceof Error ? error.message : String(error)}`, {
-        path: url.pathname,
-        method: request.method
-      })
+      reportError(error, { source: 'route' })
 
       set.status = 500
+      this.logEarlyResponse(request, url.pathname, 500)
       return {
         error: 'INTERNAL_SERVER_ERROR',
         message: this.context.isDevelopment
-          ? (error instanceof Error ? error.message : String(error))
-          : 'An unexpected error occurred'
+          ? error instanceof Error
+            ? error.message
+            : String(error)
+          : 'An unexpected error occurred',
+        requestId: scope?.id,
       }
     })
   }
 
-  private async executePluginHooks(hookName: PluginHook, context: unknown): Promise<void> {
-    const loadOrder = this.pluginRegistry.getLoadOrder()
-
-    for (const pluginName of loadOrder) {
-      const plugin = this.pluginRegistry.get(pluginName)
-      if (!plugin) continue
-
-      const hookFn = plugin[hookName]
-      if (typeof hookFn === 'function') {
-        try {
-          await (hookFn as Function)(context)
-        } catch (error) {
-          const err = error instanceof Error ? error : new Error(String(error))
-          logger.error(`Plugin '${pluginName}' ${hookName} hook failed`, {
-            error: err.message
-          })
-
-          // Execute onPluginError hooks on all plugins (except the one that failed)
-          await this.executePluginErrorHook(pluginName, plugin.version, err)
-        }
+  /** Executa os hooks em ordem; erro de um plugin é logado e não interrompe os demais. `false` se algum falhou. */
+  private async runHooks(entries: HookEntry[], hookName: PluginHook, context: unknown): Promise<boolean> {
+    let ok = true
+    for (const { name, plugin, fn } of entries) {
+      try {
+        await fn(context)
+      } catch (error) {
+        const err = error instanceof Error ? error : new Error(String(error))
+        logger.error(`Plugin '${name}' ${hookName} hook failed`, { error: err.message })
+        await this.executePluginErrorHook(name, plugin.version, err)
+        ok = false
       }
     }
+    return ok
   }
 
-  private async executePluginErrorHook(pluginName: string, pluginVersion: string | undefined, error: Error): Promise<void> {
+  private async executePluginErrorHook(
+    pluginName: string,
+    pluginVersion: string | undefined,
+    error: Error,
+  ): Promise<void> {
     const loadOrder = this.pluginRegistry.getLoadOrder()
 
     for (const otherPluginName of loadOrder) {
@@ -571,80 +725,68 @@ export class FluxStackFramework {
         try {
           await hookFn({
             pluginName,
-            pluginVersion,
+            ...(pluginVersion !== undefined ? { pluginVersion } : {}),
             timestamp: Date.now(),
-            error
+            error,
           })
         } catch (hookError) {
           logger.error(`Plugin '${otherPluginName}' onPluginError hook failed`, {
-            error: hookError instanceof Error ? hookError.message : String(hookError)
+            error: hookError instanceof Error ? hookError.message : String(hookError),
           })
         }
       }
     }
   }
 
-  private async executePluginBeforeRouteHooks(requestContext: { handled?: boolean; response?: Response; [key: string]: unknown }): Promise<Response | null> {
-    const loadOrder = this.pluginRegistry.getLoadOrder()
+  private async executePluginBeforeRouteHooks(
+    requestContext: { handled?: boolean | undefined; response?: Response | undefined },
+    entries: HookEntry[] = this.hooksFor('onBeforeRoute'),
+  ): Promise<Response | null> {
+    for (const { name, fn } of entries) {
+      try {
+        await fn(requestContext)
+        if (requestContext.handled && requestContext.response) return requestContext.response
+      } catch (error) {
+        logger.error(`Plugin '${name}' onBeforeRoute hook failed`, { error: (error as Error).message })
+      }
+    }
+    return null
+  }
 
-    for (const pluginName of loadOrder) {
-      const plugin = this.pluginRegistry.get(pluginName)
-      if (!plugin) continue
+  private async executePluginErrorHooks(errorContext: {
+    handled?: boolean
+    error: Error
+    request: Request
+    [key: string]: unknown
+  }): Promise<Response | null> {
+    for (const { name: pluginName, fn: onErrorFn } of this.hooksFor('onError')) {
+      try {
+        await onErrorFn(errorContext)
 
-      const onBeforeRouteFn = plugin.onBeforeRoute
-      if (onBeforeRouteFn && typeof onBeforeRouteFn === 'function') {
-        try {
-          await onBeforeRouteFn(requestContext as unknown as import('@core/plugins/types').RequestContext)
-
-          // If this plugin handled the request, return the response
-          if (requestContext.handled && requestContext.response) {
-            return requestContext.response
+        if (errorContext.handled) {
+          // For Vite plugin, we'll handle the proxy here
+          if (pluginName === 'vite' && errorContext.error.constructor.name === 'NotFoundError') {
+            return await this.handleViteProxy(errorContext)
           }
-        } catch (error) {
-          logger.error(`Plugin '${pluginName}' onBeforeRoute hook failed`, {
-            error: (error as Error).message
-          })
+
+          // Os demais plugins não são chamados; a resposta continua a do erro, com o status dele.
+          return null
         }
+      } catch (error) {
+        logger.error(`Plugin '${pluginName}' onError hook failed`, {
+          error: (error as Error).message,
+        })
       }
     }
 
     return null
   }
 
-  private async executePluginErrorHooks(errorContext: { handled?: boolean; error: Error; request: Request; [key: string]: unknown }): Promise<Response | null> {
-    const loadOrder = this.pluginRegistry.getLoadOrder()
-
-    for (const pluginName of loadOrder) {
-      const plugin = this.pluginRegistry.get(pluginName)
-      if (!plugin) continue
-
-      const onErrorFn = plugin.onError
-      if (onErrorFn && typeof onErrorFn === 'function') {
-        try {
-          await onErrorFn(errorContext as unknown as import('@core/plugins/types').ErrorContext)
-
-          // If this plugin handled the error, check if it provides a response
-          if (errorContext.handled) {
-            // For Vite plugin, we'll handle the proxy here
-            if (pluginName === 'vite' && errorContext.error.constructor.name === 'NotFoundError') {
-              return await this.handleViteProxy(errorContext)
-            }
-
-            // For other plugins, return a basic success response
-            return new Response('OK', { status: 200 })
-          }
-        } catch (error) {
-          logger.error(`Plugin '${pluginName}' onError hook failed`, {
-            error: (error as Error).message
-          })
-        }
-      }
-    }
-
-    return null
-  }
-
-  private async handleViteProxy(errorContext: { request: Request; method?: string; headers?: Record<string, string> }): Promise<Response> {
+  private async handleViteProxy(errorContext: {
+    request: Request
+    method?: string
+    headers?: Record<string, string>
+  }): Promise<Response> {
     const vitePort = this.cfg.client?.port || 5173
     const url = this.parseRequestURL(errorContext.request)
 
@@ -653,8 +795,8 @@ export class FluxStackFramework {
 
       // Forward request to Vite
       const response = await fetch(viteUrl, {
-        method: errorContext.method,
-        headers: errorContext.headers
+        ...(errorContext.method !== undefined ? { method: errorContext.method } : {}),
+        ...(errorContext.headers !== undefined ? { headers: errorContext.headers } : {}),
       })
 
       // Return a proper Response object with all headers and status
@@ -663,14 +805,13 @@ export class FluxStackFramework {
       return new Response(body, {
         status: response.status,
         statusText: response.statusText,
-        headers: response.headers
+        headers: response.headers,
       })
-
     } catch (viteError) {
       // If Vite fails, return error response
       return new Response(`Vite server not ready on port ${vitePort}. Error: ${viteError}`, {
         status: 503,
-        headers: { 'Content-Type': 'text/plain' }
+        headers: { 'Content-Type': 'text/plain' },
       })
     }
   }
@@ -678,10 +819,11 @@ export class FluxStackFramework {
   use(plugin: Plugin) {
     try {
       this.pluginRegistry.registerSync(plugin as FluxStack.Plugin)
+      this.invalidateHookCache()
 
       logger.debug(`Plugin '${plugin.name}' registered`, {
         version: (plugin as FluxStack.Plugin).version,
-        dependencies: (plugin as FluxStack.Plugin).dependencies
+        dependencies: (plugin as FluxStack.Plugin).dependencies,
       })
       return this
     } catch (error) {
@@ -771,49 +913,44 @@ export class FluxStackFramework {
       }
 
       this.isStarted = true
+      this.invalidateHookCache() // plugins carregados no start entram no cache de hooks
       logger.debug('All plugins loaded successfully', {
-        pluginCount: loadOrder.length
+        pluginCount: loadOrder.length,
       })
-
     } catch (error) {
       logger.error('Failed to start framework', { error: (error as Error).message })
       throw error
     }
   }
 
-  async stop(): Promise<void> {
+  /** `drained`: espera os pedidos em andamento, que ainda podem precisar dos plugins. */
+  async stop(drained?: () => Promise<void>): Promise<void> {
     if (!this.isStarted) {
       return
     }
 
-    try {
-      // Call onBeforeServerStop hooks in reverse order
-      const loadOrder = this.pluginRegistry.getLoadOrder().reverse()
+    // Nenhuma tarefa nova; as que estão rodando têm quase todo o prazo do desligamento.
+    const jobsDone = jobs.stop(Math.max(0, (this.cfg.server.shutdownTimeoutMs ?? 8000) - 1500))
+    await this.runStopHook('onBeforeServerStop')
+    await drained?.()
+    await Promise.all([afterTasks(), jobsDone])
+    await errorsSent()
+    await this.runStopHook('onServerStop')
 
-      for (const pluginName of loadOrder) {
-        const plugin = this.pluginRegistry.get(pluginName)!
+    this.isStarted = false
+    // Logs de requisição são gravados em lote: esvazia antes de encerrar.
+    await flushRequestLog()
+    logger.framework('Framework stopped successfully')
+  }
 
-        if (plugin.onBeforeServerStop) {
-          await plugin.onBeforeServerStop(this.pluginContext)
-        }
+  /** Na ordem inversa da carga. Um plugin que quebra não impede os outros de fechar o que abriram. */
+  private async runStopHook(hook: 'onBeforeServerStop' | 'onServerStop'): Promise<void> {
+    for (const name of this.pluginRegistry.getLoadOrder().reverse()) {
+      try {
+        await this.pluginRegistry.get(name)?.[hook]?.(this.pluginContext)
+      } catch (error) {
+        logger.error(`Plugin '${name}' ${hook} hook failed: ${describeError(error)}`)
       }
-
-      // Call onServerStop hooks in reverse order
-      for (const pluginName of loadOrder) {
-        const plugin = this.pluginRegistry.get(pluginName)!
-
-        if (plugin.onServerStop) {
-          await plugin.onServerStop(this.pluginContext)
-          logger.framework(`Plugin '${pluginName}' server stop hook completed`)
-        }
-      }
-
-      this.isStarted = false
-      logger.framework('Framework stopped successfully')
-
-    } catch (error) {
-      logger.error('Error during framework shutdown', { error: (error as Error).message })
-      throw error
     }
   }
 
@@ -830,55 +967,66 @@ export class FluxStackFramework {
   }
 
   async listen(callback?: () => void) {
+    // Produção: aborta o boot se JWT_SECRET/APP_SESSION_SECRET estiverem com
+    // defaults inseguros (no-op em dev/test). Antes de carregar plugins/abrir porta.
+    assertProductionSecretsFromEnv()
+
     // Start the framework (load plugins)
     await this.start()
 
     const port = this.cfg.server.port
     const apiPrefix = this.cfg.server.apiPrefix
 
-    this.app.listen(port, () => {
-      const showBanner = this.cfg.server.showBanner !== false // default: true
-      const vitePluginActive = this.pluginRegistry.has('vite')
+    // Dev: respeita HOST (padrão localhost). Sem hostname o Bun escuta em todas as
+    // interfaces e expõe o dev server do Vite na rede. Em produção continua em
+    // todas as interfaces, porque Docker/proxy precisam alcançar a porta.
+    const hostname = isDevelopment() ? this.cfg.server.host || 'localhost' : undefined
 
-      // Prepare startup info for banner or callback.
-      // `plugins` is sourced from the PluginRegistry (the single source
-      // of truth after the plugin-kit migration) — this includes every
-      // plugin registered via `.use()`, regardless of whether it
-      // bothered to push itself to `globalThis.__fluxstackPlugins`.
-      const registeredPlugins = this.pluginRegistry.getAll()
-      const startupInfo: StartupInfo = {
-        port,
-        host: this.cfg.server.host || 'localhost',
-        apiPrefix,
-        environment: this.context.environment,
-        pluginCount: registeredPlugins.length,
-        vitePort: this.cfg.client?.port,
-        viteEmbedded: vitePluginActive, // Vite is embedded when plugin is active
-        swaggerPath: '/swagger', // TODO: Get from swagger plugin config
-        liveComponents: liveServer?.registry.getRegisteredComponentNames() ?? [],
-        plugins: registeredPlugins.map(p => ({ name: p.name })),
-      }
+    if (hostname) await assertPortFree(port, hostname)
+    const maxRequestBodySize = this.cfg.server.maxRequestBodyBytes ?? 10_485_760
+    this.app.listen(
+      { port, maxRequestBodySize, reusePort: this.cfg.server.reusePort ?? false, ...(hostname && { hostname }) },
+      () => {
+        // Em JSON, uma linha que não é JSON atrapalha quem lê o log.
+        const showBanner = this.cfg.server.showBanner !== false && this.cfg.logging.format !== 'json'
+        const vitePluginActive = this.pluginRegistry.has('vite')
 
-      // Display banner if enabled
-      if (showBanner) {
-        displayStartupBanner(startupInfo)
-      }
+        // Prepare startup info for banner or callback.
+        // `plugins` is sourced from the PluginRegistry (the single source
+        // of truth after the plugin-kit migration) — this includes every
+        // plugin registered via `.use()`, regardless of whether it
+        // bothered to push itself to `globalThis.__fluxstackPlugins`.
+        const registeredPlugins = this.pluginRegistry.getAll()
+        const startupInfo: StartupInfo = {
+          port,
+          host: this.cfg.server.host || 'localhost',
+          apiPrefix,
+          environment: this.context.environment,
+          pluginCount: registeredPlugins.length,
+          vitePort: this.cfg.client?.port,
+          viteEmbedded: vitePluginActive, // Vite is embedded when plugin is active
+          swaggerPath: '/swagger', // TODO: Get from swagger plugin config
+          liveComponents: liveServer?.registry.getRegisteredComponentNames() ?? [],
+          plugins: registeredPlugins.map((p) => ({ name: p.name })),
+        }
 
-      // Call user callback with startup info
-      callback?.()
-    })
+        // Display banner if enabled
+        if (showBanner) {
+          displayStartupBanner(startupInfo)
+        }
 
-    // Handle graceful shutdown
-    process.on('SIGTERM', async () => {
-      logger.framework('Received SIGTERM, shutting down gracefully')
-      await this.stop()
-      process.exit(0)
-    })
+        jobs.start()
 
-    process.on('SIGINT', async () => {
-      logger.framework('Received SIGINT, shutting down gracefully')
-      await this.stop()
-      process.exit(0)
+        // Call user callback with startup info
+        callback?.()
+      },
+    )
+
+    handleProcessLifecycle({
+      stopAccepting: () => void this.app.server?.stop(),
+      stop: (drained) => this.stop(drained),
+      pendingRequests: () => this.app.server?.pendingRequests ?? 0,
+      timeoutMs: this.cfg.server.shutdownTimeoutMs ?? 8000,
     })
   }
 }

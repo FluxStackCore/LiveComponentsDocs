@@ -65,23 +65,36 @@ import { RateLimiter } from './RateLimiter'
 import { SessionManager } from './sessions/SessionManager'
 import { InMemoryUserProvider } from './providers/InMemoryProvider'
 import { setAuthManagerForMiddleware, buildRequestContext } from './middleware'
-import { cacheManager } from '@server/cache'
+import { cacheManager, MemoryCacheDriver, type CacheDriver } from '@server/cache'
+import type { UserProvider } from './contracts'
+import { processSingleton } from '@core/plugins/built-in/rsc/scope'
 import { authConfig } from '@config/system/auth.config'
 import { sessionConfig } from '@config/system/session.config'
 
-let authManagerInstance: AuthManager | null = null
-let rateLimiterInstance: RateLimiter | null = null
-let sessionManagerInstance: SessionManager | null = null
+interface AuthInstances {
+  authManager: AuthManager
+  rateLimiter: RateLimiter
+  sessionManager: SessionManager
+  liveTickets: CacheDriver
+}
+
+/** Um por processo: as Server Actions rodam em outra cópia deste módulo. */
+const instances = processSingleton<Partial<AuthInstances>>('auth', () => ({}))
+
+export interface AuthOptions {
+  /** Onde ficam as contas. Sem ele, na memória: somem ao reiniciar. */
+  provider?: UserProvider
+  /** Onde ficam sessões, tokens e a contagem de tentativas. Sem ele, na memória. */
+  sessionStore?: CacheDriver
+}
 
 /**
  * Inicializa o sistema de auth.
  * Deve ser chamado uma vez no boot da aplicação.
+ *
+ *   initAuth({ provider: new SqliteUserProvider(), sessionStore: new SqliteSessionStore() })
  */
-export function initAuth(): {
-  authManager: AuthManager
-  rateLimiter: RateLimiter
-  sessionManager: SessionManager
-} {
+export function initAuth({ provider, sessionStore }: AuthOptions = {}): AuthInstances {
   // 1. Configurar Hash
   const hashManager = new HashManager({
     algorithm: authConfig.passwords.hashAlgorithm as 'bcrypt' | 'argon2id',
@@ -90,85 +103,95 @@ export function initAuth(): {
   setHashManager(hashManager)
 
   // 2. Criar Session Manager
-  const cache = cacheManager.driver()
-  sessionManagerInstance = new SessionManager(cache, {
+  // Em memória, sessões e tokens têm espaço próprio: páginas em cache não tiram ninguém do ar.
+  // Um driver externo (Redis) serve a todos: é ele que as várias instâncias compartilham.
+  const cache = sessionStore ?? cacheManager.driver()
+  const inMemory = !sessionStore && cache instanceof MemoryCacheDriver
+  const authCache = inMemory ? new MemoryCacheDriver({ maxEntries: 100_000, maxBytes: 100_000_000 }) : cache
+  const { maxPerUser } = authConfig.sessions
+  const sessionManager = new SessionManager(authCache, {
     lifetime: sessionConfig.lifetime,
+    maxLifetime: sessionConfig.maxLifetime,
     cookieName: sessionConfig.cookieName,
     httpOnly: sessionConfig.httpOnly,
     secure: sessionConfig.secure,
     sameSite: sessionConfig.sameSite as 'strict' | 'lax' | 'none',
     path: sessionConfig.path,
     domain: sessionConfig.domain || undefined,
+    maxPerUser,
   })
 
   // 3. Criar Rate Limiter
-  rateLimiterInstance = new RateLimiter(cache)
+  // Também à parte: uma enxurrada de tentativas encheria o cache e apagaria as sessões.
+  const rateLimiter = new RateLimiter(inMemory ? new MemoryCacheDriver() : cache)
+
+  // Idem: pedir bilhetes sem parar não pode apagar sessões.
+  const liveTickets = inMemory ? new MemoryCacheDriver() : cache
 
   // 4. Criar Auth Manager
-  authManagerInstance = new AuthManager(
+  const authManager = new AuthManager(
     {
       defaults: {
-        guard: authConfig.defaults.guard ?? 'session',
-        provider: authConfig.defaults.provider ?? 'memory',
+        guard: authConfig.defaults.guard,
+        provider: 'users',
       },
       guards: {
         session: {
           driver: 'session',
-          provider: 'memory',
+          provider: 'users',
         },
         token: {
           driver: 'token',
-          provider: 'memory',
+          provider: 'users',
           tokenTtl: authConfig.token.ttl,
+          maxPerUser,
         },
       },
       providers: {
-        memory: {
-          driver: 'memory',
-        },
+        users: { driver: 'instance' },
       },
     },
-    sessionManagerInstance
+    sessionManager,
+    authCache,
   )
 
-  // 5. Registrar InMemoryProvider como default
-  const inMemoryProvider = new InMemoryUserProvider()
-  authManagerInstance.registerProvider('memory', inMemoryProvider)
+  // 5. Contas
+  authManager.registerProvider('users', provider ?? new InMemoryUserProvider())
 
   // 6. Conectar middleware
-  setAuthManagerForMiddleware(authManagerInstance)
+  setAuthManagerForMiddleware(authManager)
 
-  if (process.env.NODE_ENV !== 'production') console.log(`🔐 Auth system initialized (guard: ${authConfig.defaults.guard}, hash: ${authConfig.passwords.hashAlgorithm})`)
+  if (process.env.NODE_ENV !== 'production')
+    console.log(
+      `🔐 Auth system initialized (guard: ${authConfig.defaults.guard}, hash: ${authConfig.passwords.hashAlgorithm})`,
+    )
 
-  return {
-    authManager: authManagerInstance,
-    rateLimiter: rateLimiterInstance,
-    sessionManager: sessionManagerInstance,
-  }
+  return Object.assign(instances, { authManager, rateLimiter, sessionManager, liveTickets })
+}
+
+function initialized<T>(instance: T | undefined): T {
+  if (!instance) throw new Error('Auth not initialized. Call initAuth() first.')
+  return instance
 }
 
 /** Retorna o AuthManager (deve ser chamado após initAuth) */
 export function getAuthManager(): AuthManager {
-  if (!authManagerInstance) {
-    throw new Error('Auth not initialized. Call initAuth() first.')
-  }
-  return authManagerInstance
+  return initialized(instances.authManager)
 }
 
 /** Retorna o RateLimiter (deve ser chamado após initAuth) */
 export function getRateLimiter(): RateLimiter {
-  if (!rateLimiterInstance) {
-    throw new Error('Auth not initialized. Call initAuth() first.')
-  }
-  return rateLimiterInstance
+  return initialized(instances.rateLimiter)
 }
 
 /** Retorna o SessionManager (deve ser chamado após initAuth) */
 export function getSessionManager(): SessionManager {
-  if (!sessionManagerInstance) {
-    throw new Error('Auth not initialized. Call initAuth() first.')
-  }
-  return sessionManagerInstance
+  return initialized(instances.sessionManager)
+}
+
+/** Bilhetes da conexão Live (ver ./live.ts). */
+export function getLiveTickets(): CacheDriver {
+  return initialized(instances.liveTickets)
 }
 
 export { buildRequestContext }

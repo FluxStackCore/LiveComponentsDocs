@@ -17,8 +17,22 @@
  */
 
 export type { CacheDriver } from './contracts'
-export { MemoryCacheDriver } from './MemoryDriver'
 export { CacheManager, cacheManager } from './CacheManager'
+
+// Páginas do SSR: descarta a cópia guardada no servidor e já monta a nova.
+// Use depois de alterar um dado: `await revalidateTag('posts')`.
+export { revalidateTag, revalidatePath } from '@core/plugins/built-in/rsc/revalidate'
+
+// Dado guardado, ligado às mesmas tags: `cached(fn, { key, tags, revalidate })`.
+// Para guardar um server component inteiro: '@server/cache/component'.
+export { cached, type CachedOptions } from '@core/plugins/built-in/rsc/data'
+
+// Drivers de EXEMPLO — o dev escolhe (ou implementa o seu via `implements CacheDriver`).
+export { MemoryCacheDriver } from './MemoryDriver' // RAM (rápido, efêmero)
+export { FileCacheDriver } from './FileDriver' // disco (persiste)
+export { HybridCacheDriver } from './HybridDriver' // índice em RAM + conteúdo em disco + janela quente
+export type { FileCacheOptions } from './FileDriver'
+export type { HybridCacheOptions } from './HybridDriver'
 
 /** Atalho: driver de cache padrão (lazy-initialized) */
 import type { CacheDriver as CacheDriverType } from './contracts'
@@ -34,9 +48,9 @@ function getCacheInstance(): CacheDriverType {
 }
 
 export const cache: CacheDriverType = new Proxy({} as CacheDriverType, {
-  get(_, prop: string) {
+  get(_, prop) {
     const instance = getCacheInstance()
-    const value = (instance as any)[prop]
+    const value: unknown = Reflect.get(instance, prop, instance)
     return typeof value === 'function' ? value.bind(instance) : value
-  }
+  },
 })

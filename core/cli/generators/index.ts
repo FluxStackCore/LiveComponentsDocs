@@ -1,11 +1,11 @@
-import type { CliCommand } from "../../plugins/types"
-import { ControllerGenerator } from "./controller"
-import { RouteGenerator } from "./route"
-import { ComponentGenerator } from "./component"
-import { ServiceGenerator } from "./service"
-import { PluginGenerator } from "./plugin"
-import type { GeneratorContext, GeneratorOptions } from "./types"
-import { buildLogger } from "@core/utils/build-logger"
+import type { CliCommand } from '../../plugins/types'
+import { ControllerGenerator } from './controller'
+import { RouteGenerator } from './route'
+import { ComponentGenerator } from './component'
+import { ServiceGenerator } from './service'
+import { PluginGenerator } from './plugin'
+import type { GeneratorContext, GeneratorOptions } from './types'
+import { buildLogger } from '@core/utils/build-logger'
 
 export interface Generator {
   name: string
@@ -48,7 +48,7 @@ export class GeneratorRegistry {
 export const generatorRegistry = new GeneratorRegistry()
 
 // Export additional commands
-export { interactiveGenerateCommand } from "./interactive"
+export { interactiveGenerateCommand } from './interactive'
 
 // CLI command for code generation
 export const generateCommand: CliCommand = {
@@ -61,8 +61,8 @@ export const generateCommand: CliCommand = {
     'flux generate controller user',
     'flux generate component UserCard',
     'flux generate service auth',
-    'flux generate route api/users',
-    'flux generate plugin my-plugin'
+    'flux generate route product',
+    'flux generate plugin my-plugin',
   ],
   arguments: [
     {
@@ -70,41 +70,35 @@ export const generateCommand: CliCommand = {
       description: 'Type of code to generate',
       required: true,
       type: 'string',
-      choices: ['controller', 'route', 'component', 'service', 'plugin']
+      choices: ['controller', 'route', 'component', 'service', 'plugin'],
     },
     {
       name: 'name',
       description: 'Name of the generated item',
       required: true,
-      type: 'string'
-    }
+      type: 'string',
+    },
   ],
   options: [
-    {
-      name: 'path',
-      short: 'p',
-      description: 'Custom path for generated files',
-      type: 'string'
-    },
     {
       name: 'template',
       short: 't',
       description: 'Template variant to use',
-      type: 'string'
+      type: 'string',
     },
     {
       name: 'force',
       short: 'f',
       description: 'Overwrite existing files',
       type: 'boolean',
-      default: false
+      default: false,
     },
     {
       name: 'dry-run',
       description: 'Show what would be generated without creating files',
       type: 'boolean',
-      default: false
-    }
+      default: false,
+    },
   ],
   handler: async (args, options, context) => {
     const type = args[0] as string
@@ -112,38 +106,25 @@ export const generateCommand: CliCommand = {
 
     const generator = generatorRegistry.get(type)
     if (!generator) {
-      buildLogger.error(`Unknown generator type: ${type}`)
-      buildLogger.info('\nAvailable generators:')
-      for (const gen of generatorRegistry.getAll()) {
-        buildLogger.info(`  ${gen.name.padEnd(12)} ${gen.description}`)
-      }
-      return
+      const types = generatorRegistry.getAll().map((gen) => gen.name)
+      throw new Error(`Unknown generator type: ${type}. Available: ${types.join(', ')}`)
     }
 
     const generatorContext: GeneratorContext = {
       workingDir: context.workingDir,
       config: context.config,
       logger: context.logger,
-      utils: context.utils
+      utils: context.utils,
     }
 
     const generatorOptions: GeneratorOptions = {
       name,
-      path: options.path as string | undefined,
       template: options.template as string | undefined,
       force: options.force as boolean | undefined,
-      dryRun: options['dry-run'] as boolean | undefined
+      dryRun: options['dry-run'] as boolean | undefined,
     }
 
-    try {
-      await generator.generate(generatorContext, generatorOptions)
-      
-      if (!options['dry-run']) {
-        buildLogger.success(`Successfully generated ${type}: ${name}`)
-      }
-    } catch (error) {
-      buildLogger.error(`Failed to generate ${type}: ${error instanceof Error ? error.message : String(error)}`)
-      throw error
-    }
-  }
+    await generator.generate(generatorContext, generatorOptions)
+    if (!options['dry-run']) buildLogger.success(`Successfully generated ${type}: ${name}`)
+  },
 }

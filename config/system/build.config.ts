@@ -3,7 +3,7 @@
  * Server build and optimization settings
  */
 
-import { defineConfig, defineNestedConfig, config } from '@fluxstack/config'
+import { defineNestedConfig, config } from '../../core/config/define'
 
 const isProduction = process.env.NODE_ENV === 'production'
 const isDevelopment = process.env.NODE_ENV !== 'production'
@@ -18,7 +18,7 @@ const optimizationSchema = {
   splitChunks: config.boolean('BUILD_SPLIT_CHUNKS', true),
   bundleAnalyzer: config.boolean('BUILD_BUNDLE_ANALYZER', false),
   removeUnusedCSS: config.boolean('BUILD_REMOVE_UNUSED_CSS', false),
-  optimizeImages: config.boolean('BUILD_OPTIMIZE_IMAGES', false)
+  optimizeImages: config.boolean('BUILD_OPTIMIZE_IMAGES', false),
 } as const
 
 /**
@@ -31,7 +31,11 @@ const buildSchema = {
   clean: config.boolean('BUILD_CLEAN', true),
   mode: config.enum('BUILD_MODE', ['development', 'production'] as const, isProduction ? 'production' : 'development'),
   external: config.array('BUILD_EXTERNAL', []),
-  optimize: config.boolean('BUILD_OPTIMIZE', true)
+  optimize: config.boolean('BUILD_OPTIMIZE', true),
+  /** `bun run build` falha com erro de tipo. */
+  typeCheck: config.boolean('BUILD_TYPE_CHECK', true),
+  /** `dev` e `build` avisam, uma vez por dia, de falha de segurança conhecida nas dependências. */
+  securityCheck: config.boolean('SECURITY_CHECK', true),
 } as const
 
 /**
@@ -39,7 +43,7 @@ const buildSchema = {
  */
 export const buildConfig = defineNestedConfig({
   build: buildSchema,
-  optimization: optimizationSchema
+  optimization: optimizationSchema,
 })
 
 // Export types

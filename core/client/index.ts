@@ -28,8 +28,5 @@ export {
   getErrorMessage,
   getDefaultBaseUrl,
   treaty,
-  type EdenClientOptions
+  type EdenClientOptions,
 } from './api'
-
-// useLiveUpload (FluxStack-specific convenience wrapper)
-export { useLiveUpload } from './hooks/useLiveUpload'

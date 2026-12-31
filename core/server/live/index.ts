@@ -2,6 +2,8 @@
 // Re-exports from @fluxstack/live + backward-compatible singleton accessors
 
 export { liveComponentsPlugin, liveServer } from './websocket-plugin'
+export { getLiveServer } from './live-server'
+export { canUseLiveApi } from './http-access'
 
 // Re-export classes and types from @fluxstack/live
 export { RoomStateManager, createTypedRoomState } from '@fluxstack/live'

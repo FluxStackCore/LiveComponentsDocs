@@ -8,6 +8,7 @@ import { readFileSync, writeFileSync, existsSync } from 'fs'
 import { join } from 'path'
 import { $ } from 'bun'
 import { buildLogger } from '@core/utils/build-logger'
+import { filesUsing, SOURCE_DIRS } from './plugin-usage'
 
 interface PluginRemoveOptions {
   skipConfirmation?: boolean
@@ -34,9 +35,7 @@ export function createPluginRemoveCommand(): Command {
         }
 
         const packageJson = JSON.parse(readFileSync(packageJsonPath, 'utf-8'))
-        const isInstalled =
-          packageJson.dependencies?.[pluginName] ||
-          packageJson.devDependencies?.[pluginName]
+        const isInstalled = packageJson.dependencies?.[pluginName] || packageJson.devDependencies?.[pluginName]
 
         if (!isInstalled && !options.keepInstalled) {
           buildLogger.warn(`⚠️  Plugin ${pluginName} is not installed`)
@@ -44,11 +43,18 @@ export function createPluginRemoveCommand(): Command {
           buildLogger.info('')
         }
 
+        // Desinstalar com um import de pé derrubaria o servidor, e até esta CLI se ele estiver em config/.
+        const users = options.keepInstalled ? [] : SOURCE_DIRS.flatMap((dir) => filesUsing(pluginName, dir))
+        if (users.length > 0) {
+          buildLogger.error(`❌ ${pluginName} is still imported in:`)
+          for (const file of users) buildLogger.info(`   • ${file}`)
+          buildLogger.info('   Remove these imports (and its .use()), then run this command again.')
+          process.exit(1)
+        }
+
         // 2. Confirmation prompt (unless skipped)
         if (!options.skipConfirmation) {
-          const action = options.keepInstalled
-            ? 'remove from whitelist'
-            : 'uninstall and remove from whitelist'
+          const action = options.keepInstalled ? 'remove from whitelist' : 'uninstall and remove from whitelist'
 
           const answer = prompt(`Remove ${pluginName}? This will ${action}. (yes/no): `)
           if (answer?.toLowerCase() !== 'yes' && answer?.toLowerCase() !== 'y') {
@@ -78,10 +84,7 @@ export function createPluginRemoveCommand(): Command {
           buildLogger.success('✅ Plugin uninstalled successfully')
         }
 
-        // 5. Check if should disable NPM discovery
-        checkAndDisableNpmDiscovery()
-
-        // 6. Success message
+        // 5. Success message
         buildLogger.success('')
         buildLogger.success('✅ Plugin removal complete!')
         buildLogger.info('')
@@ -93,9 +96,8 @@ export function createPluginRemoveCommand(): Command {
 
         buildLogger.info('')
         buildLogger.info('🚀 Next steps:')
-        buildLogger.info('   1. Restart your dev server: bun run dev')
-        buildLogger.info('   2. Plugin will no longer be loaded')
-
+        if (options.keepInstalled) buildLogger.info('   Remove its import and .use() from app/server/index.ts')
+        buildLogger.info('   Restart your dev server: bun run dev')
       } catch (error) {
         buildLogger.error('')
         buildLogger.error('❌ Failed to remove plugin:')
@@ -125,57 +127,18 @@ function removeFromWhitelist(pluginName: string): boolean {
     return false
   }
 
-  const currentPlugins = match[1]
+  const currentPlugins = (match[1] ?? '')
     .split(',')
-    .map(p => p.trim())
-    .filter(p => p.length > 0)
+    .map((p) => p.trim())
+    .filter((p) => p.length > 0)
 
   if (!currentPlugins.includes(pluginName)) {
     return false
   }
 
-  const newPlugins = currentPlugins.filter(p => p !== pluginName)
-  envContent = envContent.replace(
-    allowedPluginsRegex,
-    `PLUGINS_ALLOWED=${newPlugins.join(',')}`
-  )
+  const newPlugins = currentPlugins.filter((p) => p !== pluginName)
+  envContent = envContent.replace(allowedPluginsRegex, `PLUGINS_ALLOWED=${newPlugins.join(',')}`)
 
   writeFileSync(envPath, envContent, 'utf-8')
   return true
-}
-
-/**
- * Check if whitelist is empty and disable NPM discovery if so
- */
-function checkAndDisableNpmDiscovery(): void {
-  const envPath = join(process.cwd(), '.env')
-
-  if (!existsSync(envPath)) {
-    return
-  }
-
-  let envContent = readFileSync(envPath, 'utf-8')
-  const allowedPluginsRegex = /^PLUGINS_ALLOWED=(.*)$/m
-  const match = envContent.match(allowedPluginsRegex)
-
-  if (!match) {
-    return
-  }
-
-  const currentPlugins = match[1]
-    .split(',')
-    .map(p => p.trim())
-    .filter(p => p.length > 0)
-
-  // If whitelist is empty, disable NPM discovery
-  if (currentPlugins.length === 0) {
-    if (/^PLUGINS_DISCOVER_NPM=true/m.test(envContent)) {
-      envContent = envContent.replace(
-        /^PLUGINS_DISCOVER_NPM=true/m,
-        'PLUGINS_DISCOVER_NPM=false'
-      )
-      writeFileSync(envPath, envContent, 'utf-8')
-      buildLogger.info('   • Disabled NPM plugin discovery (whitelist empty)')
-    }
-  }
 }

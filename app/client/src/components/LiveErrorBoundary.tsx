@@ -1,4 +1,6 @@
-﻿import type { ReactNode } from 'react'
+'use client'
+import type { ReactNode } from 'react'
+import { errorDigest } from '../framework/control-flow'
 import { ErrorBoundary } from './ErrorBoundary'
 
 function LiveErrorFallback({ error, onReset }: { error: Error; onReset: () => void }) {
@@ -38,7 +40,9 @@ function LiveErrorFallback({ error, onReset }: { error: Error; onReset: () => vo
             </svg>
           </div>
 
-          <h3 className="mb-3 text-2xl font-semibold tracking-tight text-white sm:text-3xl">Live connection interrupted</h3>
+          <h3 className="mb-3 text-2xl font-semibold tracking-tight text-white sm:text-3xl">
+            Live connection interrupted
+          </h3>
           <p className="mx-auto mb-7 max-w-md text-sm leading-6 text-white/60 sm:text-base">
             This real-time FluxStack component lost its live connection or hit a transient runtime error.
           </p>
@@ -47,7 +51,14 @@ function LiveErrorFallback({ error, onReset }: { error: Error; onReset: () => vo
             <details className="mb-7 overflow-hidden rounded-2xl border border-white/[0.06] bg-black/20 text-left group">
               <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-medium text-white/75 transition-colors hover:text-white">
                 <span>Error details</span>
-                <svg className="h-4 w-4 text-white/45 transition-transform group-open:rotate-180" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                <svg
+                  className="h-4 w-4 text-white/45 transition-transform group-open:rotate-180"
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  aria-hidden="true"
+                >
                   <path strokeLinecap="round" strokeLinejoin="round" d="m5 7.5 5 5 5-5" />
                 </svg>
               </summary>
@@ -79,7 +90,11 @@ function LiveErrorFallback({ error, onReset }: { error: Error; onReset: () => vo
 export function LiveErrorBoundary({ children }: { children: ReactNode }) {
   return (
     <ErrorBoundary
-      fallback={(error, reset) => <LiveErrorFallback error={error} onReset={reset} />}
+      fallback={(error, reset) => {
+        // Veio de um server component (erro, notFound(), redirect()): é com as telas da rota.
+        if (errorDigest(error)) throw error
+        return <LiveErrorFallback error={error} onReset={reset} />
+      }}
     >
       {children}
     </ErrorBoundary>

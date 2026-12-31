@@ -1,5 +1,5 @@
 /**
- * ⚡ FluxStack Configuration Index
+ * FluxStack Configuration Index
  *
  * Centralized configuration using Laravel-style declarative schemas
  *
@@ -14,10 +14,9 @@
  *
  * // Nested configs
  * console.log(servicesConfig.email.host)         // string
- * console.log(monitoringConfig.metrics.enabled)  // boolean
  * ```
  *
- * ✨ For type safety with optional features (database, auth, email, storage):
+ * For type safety with optional features (database, auth, email, storage):
  * Import types from this file instead of core:
  * ```ts
  * import type { DatabaseConfig, JWTConfig, EmailConfig, StorageConfig } from '@config'
@@ -25,7 +24,7 @@
  */
 
 // ============================================================================
-// 📦 CONFIG EXPORTS
+// CONFIG EXPORTS
 // ============================================================================
 
 // System configs (from config/system/)
@@ -36,21 +35,20 @@ export { buildConfig } from './system/build.config'
 export { loggerConfig } from './system/logger.config'
 export { pluginsConfig } from './system/plugins.config'
 export { monitoringConfig } from './system/monitoring.config'
-export { appRuntimeConfig } from './system/runtime.config'
+export { jobsConfig } from './system/jobs.config'
 export { systemConfig, systemRuntimeInfo } from './system/system.config'
 export { databaseConfig } from './system/database.config'
 export { servicesConfig } from './system/services.config'
 export { authConfig } from './system/auth.config'
 export { sessionConfig } from './system/session.config'
+export { cacheConfig } from './system/cache.config'
+export { csrfConfig } from './system/csrf.config'
 
 // Main FluxStack config (composed)
 export { fluxStackConfig, config as fluxConfig, type FluxStackConfig } from './fluxstack.config'
 
-// Plugin configs (re-exported for convenience)
-export { cryptoAuthConfig } from '@fluxstack/plugin-crypto-auth/config'
-
 // ============================================================================
-// 📝 TYPE EXPORTS
+// TYPE EXPORTS
 // ============================================================================
 
 // System config types
@@ -58,38 +56,32 @@ export type { AppConfig } from './system/app.config'
 export type {
   ServerConfig,
   CorsConfig,
-  ServerFullConfig
+  ServerFullConfig,
 } from './system/server.config'
 export type {
   ClientConfig,
   ViteConfig,
-  ClientBuildConfig
+  ClientBuildConfig,
 } from './system/client.config'
 export type {
   BuildConfig,
   OptimizationConfig,
-  BuildFullConfig
+  BuildFullConfig,
 } from './system/build.config'
 export type { LoggerConfig } from './system/logger.config'
 export type { PluginsConfig } from './system/plugins.config'
-export type {
-  MonitoringConfig,
-  MetricsConfig,
-  ProfilingConfig,
-  MonitoringFullConfig
-} from './system/monitoring.config'
+export type { MonitoringConfig } from './system/monitoring.config'
+export type { JobsConfig } from './system/jobs.config'
 export type { SystemConfig, SystemRuntimeInfo } from './system/system.config'
-export type { AppRuntimeConfig } from './system/runtime.config'
 export type { DatabaseConfig } from './system/database.config'
 export type { ServicesConfig } from './system/services.config'
 export type { AuthConfig } from './system/auth.config'
 export type { SessionConfig } from './system/session.config'
-
-// Plugin types
-export type { CryptoAuthConfig } from '@fluxstack/plugin-crypto-auth/config'
+export type { CacheConfig } from './system/cache.config'
+export type { CsrfConfig } from './system/csrf.config'
 
 // ============================================================================
-// 🎯 UNIFIED CONFIG OBJECT
+// UNIFIED CONFIG OBJECT
 // ============================================================================
 
 import { appConfig } from './system/app.config'
@@ -99,13 +91,14 @@ import { buildConfig } from './system/build.config'
 import { loggerConfig } from './system/logger.config'
 import { pluginsConfig } from './system/plugins.config'
 import { monitoringConfig } from './system/monitoring.config'
-import { appRuntimeConfig } from './system/runtime.config'
+import { jobsConfig } from './system/jobs.config'
 import { systemConfig, systemRuntimeInfo } from './system/system.config'
 import { databaseConfig } from './system/database.config'
 import { servicesConfig } from './system/services.config'
 import { authConfig } from './system/auth.config'
 import { sessionConfig } from './system/session.config'
-import { cryptoAuthConfig } from '@fluxstack/plugin-crypto-auth/config'
+import { cacheConfig } from './system/cache.config'
+import { csrfConfig } from './system/csrf.config'
 
 /**
  * All configs in one object
@@ -123,16 +116,15 @@ export const config = {
   logger: loggerConfig,
   plugins: pluginsConfig,
   monitoring: monitoringConfig,
-  runtime: appRuntimeConfig,
+  jobs: jobsConfig,
   system: systemConfig,
   systemRuntime: systemRuntimeInfo,
   database: databaseConfig,
   services: servicesConfig,
   auth: authConfig,
   session: sessionConfig,
-
-  // Plugin configs
-  cryptoAuth: cryptoAuthConfig
+  cache: cacheConfig,
+  csrf: csrfConfig,
 } as const
 
 export default config

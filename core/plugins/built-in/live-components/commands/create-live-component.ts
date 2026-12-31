@@ -1,23 +1,27 @@
-import type { CliCommand } from "@core/plugins/types";
-import { promises as fs } from "fs";
-import path from "path";
+import type { CliCommand } from '@core/plugins/types'
+import { promises as fs } from 'fs'
+import path from 'path'
 
 // ===== SERVER TEMPLATES =====
 
 const getServerTemplate = (name: string, type: string, room?: string, hasClient = true) => {
   // Se room for especificado, precisa de constructor para definir this.room
-  const needsConstructor = !!room;
-  const constructorBlock = needsConstructor ? `
+  const needsConstructor = !!room
+  const constructorBlock = needsConstructor
+    ? `
   constructor(initialState: Partial<typeof ${name}.defaultState> = {}, ws: FluxStackWebSocket, options?: { room?: string; userId?: string }) {
     super(initialState, ws, options)
     this.room = '${room}'
   }
-` : '';
+`
+    : ''
 
-  const clientLink = hasClient ? `
+  const clientLink = hasClient
+    ? `
 // Componente Cliente (Ctrl+Click para navegar)
 import type { ${name}Demo as _Client } from '@client/src/live/${name}'
-` : '';
+`
+    : ''
 
   switch (type) {
     case 'counter':
@@ -28,6 +32,7 @@ ${clientLink}
 export class ${name} extends LiveComponent<typeof ${name}.defaultState> {
   static componentName = '${name}'
   static publicActions = ['increment', 'decrement', 'reset'] as const
+  static updatableFields = [] // o navegador só muda o estado pelas actions
   static defaultState = {
     count: 0
   }
@@ -50,7 +55,7 @@ ${constructorBlock}
     return { success: true }
   }
 }
-`;
+`
 
     case 'form':
       return `// ${name} - Formulário
@@ -59,7 +64,8 @@ ${clientLink}
 
 export class ${name} extends LiveComponent<typeof ${name}.defaultState> {
   static componentName = '${name}'
-  static publicActions = ['submit', 'reset'] as const
+  static publicActions = ['submit', 'reset', 'setValue'] as const // setValue: usado pelo $field
+  static updatableFields = ['name', 'email', 'message']
   static defaultState = {
     name: '',
     email: '',
@@ -82,7 +88,7 @@ ${constructorBlock}
     return { success: true }
   }
 }
-`;
+`
 
     case 'chat':
       return `// ${name} - Chat
@@ -91,7 +97,8 @@ ${clientLink}
 
 export class ${name} extends LiveComponent<typeof ${name}.defaultState> {
   static componentName = '${name}'
-  static publicActions = ['sendMessage', 'setUsername'] as const
+  static publicActions = ['sendMessage', 'setUsername', 'setValue'] as const // setValue: usado pelo $field
+  static updatableFields = ['username', 'currentMessage']
   static defaultState = {
     messages: [] as Array<{ id: string; text: string; username: string; timestamp: string }>,
     username: '',
@@ -119,7 +126,7 @@ ${constructorBlock}
     return { success: true }
   }
 }
-`;
+`
 
     default: // basic
       return `// ${name} - Live Component
@@ -129,6 +136,7 @@ ${clientLink}
 export class ${name} extends LiveComponent<typeof ${name}.defaultState> {
   static componentName = '${name}'
   static publicActions = ['updateMessage', 'increment', 'reset'] as const
+  static updatableFields = [] // o navegador só muda o estado pelas actions
   static defaultState = {
     message: 'Hello from ${name}!',
     count: 0
@@ -154,16 +162,17 @@ ${constructorBlock}
     return { success: true }
   }
 }
-`;
+`
   }
-};
+}
 
 // ===== CLIENT TEMPLATES =====
 
 const getClientTemplate = (name: string, type: string) => {
   switch (type) {
     case 'counter':
-      return `// 🔥 ${name}
+      return `'use client'
+// 🔥 ${name}
 import { Live } from '@/core/client'
 import { ${name} } from '@server/live/${name}'
 
@@ -186,10 +195,11 @@ export function ${name}Demo() {
     </div>
   )
 }
-`;
+`
 
     case 'form':
-      return `// 🔥 ${name}
+      return `'use client'
+// 🔥 ${name}
 import { Live } from '@/core/client'
 import { ${name} } from '@server/live/${name}'
 
@@ -225,10 +235,11 @@ export function ${name}Demo() {
     </div>
   )
 }
-`;
+`
 
     case 'chat':
-      return `// 🔥 ${name}
+      return `'use client'
+// 🔥 ${name}
 import { useRef, useEffect } from 'react'
 import { Live } from '@/core/client'
 import { ${name} } from '@server/live/${name}'
@@ -267,17 +278,18 @@ export function ${name}Demo() {
         ))}
         <div ref={messagesEndRef} />
       </div>
-      <form onSubmit={async (e) => { e.preventDefault(); if (chat.currentMessage.trim()) await chat.sendMessage({ text: chat.currentMessage }) }} className="p-4 border-t flex gap-2">
+      <form onSubmit={async (e) => { e.preventDefault(); await chat.$sync(); if (chat.currentMessage.trim()) await chat.sendMessage({ text: chat.currentMessage }) }} className="p-4 border-t flex gap-2">
         <input {...chat.$field('currentMessage', { syncOn: 'change', debounce: 100 })} placeholder="Mensagem..." className="flex-1 px-3 py-2 border rounded-lg" />
         <button type="submit" className="px-4 py-2 bg-blue-500 text-white rounded-lg">Enviar</button>
       </form>
     </div>
   )
 }
-`;
+`
 
     default: // basic
-      return `// 🔥 ${name}
+      return `'use client'
+// 🔥 ${name}
 import { Live } from '@/core/client'
 import { ${name} } from '@server/live/${name}'
 
@@ -303,81 +315,87 @@ export function ${name}Demo() {
     </div>
   )
 }
-`;
+`
   }
-};
+}
 
 export const createLiveComponentCommand: CliCommand = {
-  name: "make:live",
-  description: "Create a new Live Component",
-  category: "Live Components",
-  aliases: ["make:component", "create:live"],
-  usage: "flux make:live <Name> [options]",
+  name: 'make:live',
+  description: 'Create a new Live Component',
+  category: 'Live Components',
+  aliases: ['make:component', 'create:live'],
+  usage: 'flux make:live <Name> [options]',
   examples: [
-    "flux make:live Counter --type=counter",
-    "flux make:live ContactForm --type=form",
-    "flux make:live Chat --type=chat",
-    "flux make:live MyComponent"
+    'flux make:live Counter --type=counter',
+    'flux make:live ContactForm --type=form',
+    'flux make:live Chat --type=chat',
+    'flux make:live MyComponent',
   ],
-  arguments: [{ name: "Name", description: "Component name in PascalCase", required: true, type: "string" }],
+  arguments: [{ name: 'Name', description: 'Component name in PascalCase', required: true, type: 'string' }],
   options: [
-    { name: "type", short: "t", description: "Template type", type: "string", default: "basic", choices: ["basic", "counter", "form", "chat"] },
-    { name: "no-client", description: "Server only", type: "boolean" },
-    { name: "room", short: "r", description: "Default room", type: "string" },
-    { name: "force", short: "f", description: "Overwrite", type: "boolean" }
+    {
+      name: 'type',
+      short: 't',
+      description: 'Template type',
+      type: 'string',
+      default: 'basic',
+      choices: ['basic', 'counter', 'form', 'chat'],
+    },
+    { name: 'no-client', description: 'Server only', type: 'boolean' },
+    { name: 'room', short: 'r', description: 'Default room', type: 'string' },
+    { name: 'force', short: 'f', description: 'Overwrite', type: 'boolean' },
   ],
   handler: async (args, options, context) => {
-    const [rawName] = args;
-    const name = rawName as string;
-    const { type: rawType = 'basic', 'no-client': noClient, room: rawRoom, force } = options;
-    const type = rawType as string;
-    const room = rawRoom as string | undefined;
+    const [rawName] = args
+    const name = rawName as string
+    const { type: rawType = 'basic', 'no-client': noClient, room: rawRoom, force } = options
+    const type = rawType as string
+    const room = rawRoom as string | undefined
 
     if (!name || !/^[A-Z][a-zA-Z0-9]*$/.test(name)) {
-      context.logger.error("❌ Nome inválido. Use PascalCase (ex: MeuComponente)");
-      return;
+      throw new Error('Nome inválido. Use PascalCase (ex: MeuComponente)')
     }
 
-    const serverPath = path.join(context.workingDir, "app", "server", "live", `${name}.ts`);
-    const clientPath = path.join(context.workingDir, "app", "client", "src", "live", `${name}.tsx`);
+    const serverPath = path.join(context.workingDir, 'app', 'server', 'live', `${name}.ts`)
+    const clientPath = path.join(context.workingDir, 'app', 'client', 'src', 'live', `${name}.tsx`)
 
-    try {
-      if (!force) {
-        const serverExists = await fs.access(serverPath).then(() => true).catch(() => false);
-        const clientExists = !noClient && await fs.access(clientPath).then(() => true).catch(() => false);
-        if (serverExists || clientExists) {
-          context.logger.error("❌ Arquivos existem. Use --force para sobrescrever.");
-          return;
-        }
-      }
-
-      await fs.mkdir(path.dirname(serverPath), { recursive: true });
-      if (!noClient) await fs.mkdir(path.dirname(clientPath), { recursive: true });
-
-      context.logger.info(`🔥 Criando ${name}...`);
-
-      await fs.writeFile(serverPath, getServerTemplate(name, type, room, !noClient));
-      context.logger.info(`   ✅ Server: app/server/live/${name}.ts`);
-
-      if (!noClient) {
-        await fs.writeFile(clientPath, getClientTemplate(name, type));
-        context.logger.info(`   ✅ Client: app/client/src/live/${name}.tsx`);
-      }
-
-      context.logger.info("");
-      context.logger.info("🚀 Uso:");
-      context.logger.info(`   import { ${name}Demo } from './live/${name}'`);
-      context.logger.info(`   <${name}Demo />`);
-      context.logger.info("");
-      context.logger.info("📖 API:");
-      context.logger.info(`   const x = Live.use(${name})           // usa defaultState do backend`);
-      context.logger.info(`   const x = Live.use(${name}, { ... })  // com override parcial`);
-      context.logger.info(`   x.property    // estado`);
-      context.logger.info(`   x.action()    // ação`);
-      context.logger.info(`   x.$connected  // status`);
-
-    } catch (error) {
-      context.logger.error(`❌ Erro: ${error instanceof Error ? error.message : String(error)}`);
+    if (!force) {
+      const serverExists = await fs
+        .access(serverPath)
+        .then(() => true)
+        .catch(() => false)
+      const clientExists =
+        !noClient &&
+        (await fs
+          .access(clientPath)
+          .then(() => true)
+          .catch(() => false))
+      if (serverExists || clientExists) throw new Error('Arquivos existem. Use --force para sobrescrever.')
     }
+
+    await fs.mkdir(path.dirname(serverPath), { recursive: true })
+    if (!noClient) await fs.mkdir(path.dirname(clientPath), { recursive: true })
+
+    context.logger.info(`🔥 Criando ${name}...`)
+
+    await fs.writeFile(serverPath, getServerTemplate(name, type, room, !noClient))
+    context.logger.info(`   ✅ Server: app/server/live/${name}.ts`)
+
+    if (!noClient) {
+      await fs.writeFile(clientPath, getClientTemplate(name, type))
+      context.logger.info(`   ✅ Client: app/client/src/live/${name}.tsx`)
+    }
+
+    context.logger.info('')
+    context.logger.info('🚀 Uso:')
+    context.logger.info(`   import { ${name}Demo } from './live/${name}'`)
+    context.logger.info(`   <${name}Demo />`)
+    context.logger.info('')
+    context.logger.info('📖 API:')
+    context.logger.info(`   const x = Live.use(${name})           // usa defaultState do backend`)
+    context.logger.info(`   const x = Live.use(${name}, { ... })  // com override parcial`)
+    context.logger.info(`   x.property    // estado`)
+    context.logger.info(`   x.action()    // ação`)
+    context.logger.info(`   x.$connected  // status`)
   },
-};
+}

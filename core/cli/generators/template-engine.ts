@@ -1,8 +1,9 @@
-import type { GeneratorContext, GeneratorOptions, Template, TemplateFile, GeneratedFile, TemplateProcessor } from "./types"
-import { join, dirname } from "path"
-import { mkdir, writeFile, readFile, stat } from "fs/promises"
-import { existsSync } from "fs"
-import { buildLogger } from "@core/utils/build-logger"
+import type { GeneratorContext, GeneratorOptions, Template, GeneratedFile, TemplateProcessor } from './types'
+import { join, dirname } from 'path'
+import { mkdir, writeFile } from 'fs/promises'
+import { existsSync } from 'fs'
+import { buildLogger } from '@core/utils/build-logger'
+import { GeneratorUtils } from './utils'
 
 export class TemplateEngine {
   private processor: TemplateProcessor
@@ -14,8 +15,11 @@ export class TemplateEngine {
   async processTemplate(
     template: Template,
     context: GeneratorContext,
-    options: GeneratorOptions
+    options: GeneratorOptions,
   ): Promise<GeneratedFile[]> {
+    // O nome vira pasta, arquivo e identificador no código: uma barra sairia do lugar ou não compilaria.
+    const { valid, error } = GeneratorUtils.validateName(options.name)
+    if (!valid) throw new Error(error)
     const variables = await this.collectVariables(template, context, options)
     const files: GeneratedFile[] = []
 
@@ -45,7 +49,7 @@ export class TemplateEngine {
         path: fullPath,
         content: processedContent,
         exists,
-        action
+        action,
       })
     }
 
@@ -75,25 +79,23 @@ export class TemplateEngine {
   private async collectVariables(
     template: Template,
     context: GeneratorContext,
-    options: GeneratorOptions
-  ): Promise<Record<string, any>> {
-    const variables: Record<string, any> = {
+    options: GeneratorOptions,
+  ): Promise<Record<string, unknown>> {
+    const variables: Record<string, unknown> = {
       // Spread options first so built-in variables take precedence
       ...options,
       // Built-in variables (override any same-named keys from options)
       name: options.name,
       Name: this.capitalize(options.name),
       NAME: options.name.toUpperCase(),
-      kebabName: this.toKebabCase(options.name),
-      camelName: this.toCamelCase(options.name),
-      pascalName: this.toPascalCase(options.name),
+      ...this.names(options.name),
       snakeName: this.toSnakeCase(options.name),
       constantName: this.toConstantCase(options.name), // SCREAMING_SNAKE_CASE
       timestamp: new Date().toISOString(),
       date: new Date().toLocaleDateString(),
       year: new Date().getFullYear(),
       author: 'FluxStack Developer',
-      projectName: context.config.app?.name || 'fluxstack-app'
+      projectName: context.config.app?.name || 'fluxstack-app',
     }
 
     // Process template-specific variables
@@ -119,11 +121,15 @@ export class TemplateEngine {
   }
 
   private createTemplateProcessor(): TemplateProcessor {
-    return (template: string, variables: Record<string, any>) => {
+    return (template: string, variables: Record<string, unknown>) => {
       return template.replace(/\{\{(\w+)\}\}/g, (match, key) => {
         return variables[key] !== undefined ? String(variables[key]) : match
       })
     }
+  }
+
+  names(name: string) {
+    return { kebabName: this.toKebabCase(name), camelName: this.toCamelCase(name), pascalName: this.toPascalCase(name) }
   }
 
   // String transformation utilities
@@ -132,7 +138,7 @@ export class TemplateEngine {
   }
 
   private toCamelCase(str: string): string {
-    return str.replace(/[-_\s]+(.)?/g, (_, char) => char ? char.toUpperCase() : '')
+    return str.replace(/[-_\s]+(.)?/g, (_, char) => (char ? char.toUpperCase() : ''))
   }
 
   private toPascalCase(str: string): string {

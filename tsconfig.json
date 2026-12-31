@@ -8,17 +8,15 @@
     "jsx": "react-jsx",
     "allowJs": true,
     "types": ["node"],
-    "typeRoots": ["./types", "./node_modules/@types"],
+    "typeRoots": ["./node_modules/@types"],
 
     // Bundler mode
     "moduleResolution": "bundler",
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
     "noEmit": true,
-    "downlevelIteration": true,
 
     // Path mapping (alias support)
-    "baseUrl": ".",
     "paths": {
       "@/*": ["./*"],
       "@server/*": ["./app/server/*"],
@@ -28,24 +26,23 @@
       "@config/*": ["./config/*"],
       "@app/*": ["./app/*"],
       "@shared/*": ["./app/shared/*"],
-      "@plugins/*": ["./plugins/*"],
-      "@fluxstack/live": ["../fluxstack-live/packages/core/src/index.ts"],
-      "@fluxstack/live-client": ["../fluxstack-live/packages/client/src/index.ts"],
-      "@fluxstack/live-react": ["../fluxstack-live/packages/react/src/index.ts"],
-      "@fluxstack/plugin-kit": ["../fluxstack-live/packages/plugin-kit/src/index.ts"]
+      "@plugins/*": ["./plugins/*"]
     },
 
     // Best practices
     "strict": true,
     "skipLibCheck": true,
     "noFallthroughCasesInSwitch": true,
+    // lista[i] e mapa[chave] podem não existir: o tipo inclui undefined
+    "noUncheckedIndexedAccess": true,
     "noUnusedLocals": false,
     "noUnusedParameters": false
   },
   "exclude": [
-    "examples/**/*",
     "**/*.test.ts",
     "**/__tests__/**/*",
+    "dist/**/*",
+    "app/client/dist/**/*", // o build refaz a pasta enquanto o tsc lê
     "run-env-tests.ts",
     "plugins/**/scripts/**/*"
   ]

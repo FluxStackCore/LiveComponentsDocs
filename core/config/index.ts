@@ -2,9 +2,9 @@
  * FluxStack Core Config
  * Re-exports configuration from @config for backward compatibility
  *
- * ✅ All configs now live in /config (modular and type-safe)
- * ✅ No more composer or schema - configs use defineConfig directly
- * ❌ DEPRECATED: Use @config directly instead of @core/config
+ * All configs now live in /config (modular and type-safe)
+ * No more composer or schema - configs use defineConfig directly
+ * DEPRECATED: Use @config directly instead of @core/config
  */
 
 import type { FluxStackConfig } from '@config'
@@ -17,10 +17,9 @@ const helpers = {
   isProduction: () => nodeEnv() === 'production',
   isTest: () => nodeEnv() === 'test',
 }
-import { logger } from '../utils/logger'
 
 // ============================================================================
-// 📦 TYPE RE-EXPORTS (for backward compatibility)
+// TYPE RE-EXPORTS (for backward compatibility)
 // ============================================================================
 
 /**
@@ -38,7 +37,7 @@ export type {
   CorsConfig,
   LoggerConfig,
   PluginsConfig,
-  MonitoringConfig
+  MonitoringConfig,
 } from '@config'
 
 // Legacy type aliases
@@ -49,7 +48,7 @@ export type LoggingConfig = import('@config').LoggerConfig
 export type PluginConfig = import('@config').PluginsConfig
 
 // ============================================================================
-// 🚀 CONFIG LOADING FUNCTIONS (for backward compatibility)
+// CONFIG LOADING FUNCTIONS (for backward compatibility)
 // ============================================================================
 
 /**
@@ -99,6 +98,6 @@ export function getEnvironmentInfo() {
     name: getName(),
     isDevelopment: helpers.isDevelopment(),
     isProduction: helpers.isProduction(),
-    isTest: helpers.isTest()
+    isTest: helpers.isTest(),
   }
 }

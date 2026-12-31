@@ -16,6 +16,7 @@
  */
 
 import type { Authenticatable, UserProvider } from '../contracts'
+import { AuthValidationError } from '../errors'
 import { Hash } from '../HashManager'
 
 // ===== In-Memory User Model =====
@@ -27,6 +28,7 @@ export class InMemoryUser implements Authenticatable {
   passwordHash: string
   rememberToken: string | null = null
   createdAt: Date
+  roles: string[] = []
 
   constructor(data: {
     id: number
@@ -44,6 +46,10 @@ export class InMemoryUser implements Authenticatable {
 
   getAuthId(): number {
     return this.id
+  }
+
+  getRoles(): string[] {
+    return this.roles
   }
 
   getAuthIdField(): string {
@@ -79,18 +85,20 @@ export class InMemoryUserProvider implements UserProvider {
   private nextId = 1
 
   async retrieveById(id: string | number): Promise<Authenticatable | null> {
-    return this.users.find(u => u.id === Number(id)) ?? null
+    return this.users.find((u) => u.id === Number(id)) ?? null
   }
 
   async retrieveByCredentials(credentials: Record<string, unknown>): Promise<Authenticatable | null> {
     // Buscar por qualquer campo EXCETO password
     const { password: _, ...searchFields } = credentials
 
-    return this.users.find(user => {
-      return Object.entries(searchFields).every(([key, value]) => {
-        return (user as any)[key] === value
-      })
-    }) ?? null
+    return (
+      this.users.find((user) => {
+        return Object.entries(searchFields).every(([key, value]) => {
+          return key in user && user[key as keyof InMemoryUser] === value
+        })
+      }) ?? null
+    )
   }
 
   async validateCredentials(user: Authenticatable, credentials: Record<string, unknown>): Promise<boolean> {
@@ -111,7 +119,7 @@ export class InMemoryUserProvider implements UserProvider {
   }
 
   async retrieveByToken(id: string | number, token: string): Promise<Authenticatable | null> {
-    const user = this.users.find(u => u.id === Number(id))
+    const user = this.users.find((u) => u.id === Number(id))
     if (!user) return null
     if (user.getRememberToken() !== token) return null
     return user
@@ -131,12 +139,11 @@ export class InMemoryUserProvider implements UserProvider {
     }
 
     // Verificar email duplicado
-    const existing = this.users.find(u => u.email === email)
-    if (existing) {
-      throw new Error('Email already in use')
-    }
-
     const passwordHash = await Hash.make(password)
+    // Depois do hash, sem nenhum `await` até gravar: dois cadastros simultâneos não passam juntos.
+    if (this.users.some((u) => u.email === email)) {
+      throw new AuthValidationError('Email already in use', 'email')
+    }
 
     const user = new InMemoryUser({
       id: this.nextId++,

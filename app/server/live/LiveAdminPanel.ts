@@ -1,4 +1,4 @@
-// 🔒 LiveAdminPanel - Exemplo completo de Live Component com autenticação
+// LiveAdminPanel - Exemplo completo de Live Component com autenticação
 //
 // Demonstra todos os cenários de auth:
 //  1. Componente público (sem auth)          → LiveCounter
@@ -42,6 +42,8 @@ interface AdminPanelState {
 export class LiveAdminPanel extends LiveComponent<AdminPanelState> {
   static componentName = 'LiveAdminPanel'
   static publicActions = ['getAuthInfo', 'init', 'listUsers', 'addUser', 'deleteUser', 'clearAudit'] as const
+  // Usuários e auditoria só mudam pelas actions, que conferem as permissões.
+  static updatableFields = []
 
   static defaultState: AdminPanelState = {
     users: [
@@ -56,7 +58,7 @@ export class LiveAdminPanel extends LiveComponent<AdminPanelState> {
   }
 
   // ─────────────────────────────────────────
-  // 🔒 Auth: requer autenticação + role admin
+  // Auth: requer autenticação + role admin
   // ─────────────────────────────────────────
   static auth: LiveComponentAuth = {
     required: true,
@@ -64,7 +66,7 @@ export class LiveAdminPanel extends LiveComponent<AdminPanelState> {
   }
 
   // ─────────────────────────────────────────
-  // 🔒 Auth por action: permissões granulares
+  // Auth por action: permissões granulares
   // ─────────────────────────────────────────
   static actionAuth: LiveActionAuthMap = {
     deleteUser: { permissions: ['users.delete'] },
@@ -131,17 +133,17 @@ export class LiveAdminPanel extends LiveComponent<AdminPanelState> {
   }
 
   /**
-   * 🔒 Deleta um usuário.
+   * Deleta um usuário.
    * Requer permissão 'users.delete' (via static actionAuth).
    * Se o usuário não tiver essa permissão, o framework bloqueia ANTES
    * de executar este método.
    */
   async deleteUser(payload: { userId: string }) {
-    const user = this.state.users.find(u => u.id === payload.userId)
+    const user = this.state.users.find((u) => u.id === payload.userId)
     if (!user) throw new Error('User not found')
 
     this.setState({
-      users: this.state.users.filter(u => u.id !== payload.userId),
+      users: this.state.users.filter((u) => u.id !== payload.userId),
     })
 
     this.addAudit('DELETE_USER', this.$auth.session?.id || 'unknown', user.name)
@@ -150,7 +152,7 @@ export class LiveAdminPanel extends LiveComponent<AdminPanelState> {
   }
 
   /**
-   * 🔒 Limpa o audit log.
+   * Limpa o audit log.
    * Requer role 'admin' (via static actionAuth).
    */
   async clearAudit() {

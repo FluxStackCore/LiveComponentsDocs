@@ -3,15 +3,16 @@
  * Creates a type-safe API client with sensible defaults
  */
 
+import { API_WRITE_EVENT } from '@core/utils/api-write-event'
 import { treaty, type Treaty } from '@elysiajs/eden'
-import type { Elysia } from 'elysia'
 
 /**
  * Any Elysia application type
  * Used as constraint for the createEdenClient generic
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type AnyElysiaApp = Elysia<any, any, any, any, any, any, any>
+// Derivado da própria assinatura de `treaty()` (o constraint que o Eden exige),
+// em vez de repetir `Elysia<any, any, ...>` aqui.
+type AnyElysiaApp = Exclude<Parameters<typeof treaty>[0], string>
 
 /**
  * Configuration options for the Eden client
@@ -83,7 +84,7 @@ function createDefaultOnUnauthorized(tokenKey: string): () => void {
  */
 function isDev(): boolean {
   try {
-    return import.meta.env?.DEV ?? false
+    return Boolean(import.meta.env?.DEV)
   } catch {
     return false
   }
@@ -108,14 +109,8 @@ function isDev(): boolean {
  * })
  * ```
  */
-export function createEdenClient<TApp extends AnyElysiaApp>(
-  options: EdenClientOptions = {}
-) {
-  const {
-    getBaseUrl = getDefaultBaseUrl,
-    tokenKey = 'accessToken',
-    enableLogging = isDev(),
-  } = options
+export function createEdenClient<TApp extends AnyElysiaApp>(options: EdenClientOptions = {}) {
+  const { getBaseUrl = getDefaultBaseUrl, tokenKey = 'accessToken', enableLogging = isDev() } = options
 
   const getAuthToken = options.getAuthToken ?? createDefaultGetAuthToken(tokenKey)
   const onUnauthorized = options.onUnauthorized ?? createDefaultOnUnauthorized(tokenKey)
@@ -135,6 +130,10 @@ export function createEdenClient<TApp extends AnyElysiaApp>(
 
       const res = await fetch(url, init)
 
+      if (typeof window !== 'undefined' && !/^(?:GET|HEAD)$/i.test(init?.method ?? 'GET')) {
+        window.dispatchEvent(new Event(API_WRITE_EVENT))
+      }
+
       if (enableLogging) {
         console.log(`📡 ${url} → ${res.status}`)
       }
@@ -145,7 +144,7 @@ export function createEdenClient<TApp extends AnyElysiaApp>(
       }
 
       return res
-    }) as typeof fetch
+    }) as typeof fetch,
   })
 
   // Return the .api property for direct access to endpoints
@@ -167,8 +166,8 @@ export function createEdenClient<TApp extends AnyElysiaApp>(
 export function getErrorMessage(error: unknown): string {
   // Eden Treaty error format
   if (error && typeof error === 'object' && 'value' in error) {
-    const edenError = error as { value?: { message?: string; userMessage?: string } }
-    return edenError.value?.userMessage || edenError.value?.message || 'An error occurred'
+    const { value } = error as { value?: { message?: string; userMessage?: string; error?: string } }
+    return value?.userMessage || value?.message || value?.error || 'An error occurred'
   }
 
   // Standard Error

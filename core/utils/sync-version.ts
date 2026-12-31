@@ -7,7 +7,7 @@
 
 import { readFileSync, writeFileSync } from 'fs'
 import { join } from 'path'
-import { buildLogger } from "./build-logger"
+import { buildLogger } from './build-logger'
 
 interface PackageJson {
   version: string
@@ -22,6 +22,10 @@ function getPackageVersion(): string {
   const packageContent = readFileSync(packagePath, 'utf-8')
   const packageJson: PackageJson = JSON.parse(packageContent)
   return packageJson.version
+}
+
+function getPackageName(): unknown {
+  return (JSON.parse(readFileSync(join(process.cwd(), 'package.json'), 'utf-8')) as PackageJson).name
 }
 
 /**
@@ -47,6 +51,8 @@ export const FLUXSTACK_VERSION = '${version}'
  */
 function syncVersion(silent = false): void {
   try {
+    // Num projeto criado, o package.json tem a versão do app, não a do framework.
+    if (getPackageName() !== 'create-fluxstack') return
     const packageVersion = getPackageVersion()
     updateVersionFile(packageVersion, silent)
     if (!silent) {

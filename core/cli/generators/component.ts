@@ -1,62 +1,62 @@
-import type { Generator } from "./index"
-import type { GeneratorContext, GeneratorOptions, Template } from "./types"
-import { templateEngine } from "./template-engine"
-import { buildLogger } from "@core/utils/build-logger"
+import type { Generator } from './index'
+import type { GeneratorContext, GeneratorOptions, Template } from './types'
+import { templateEngine } from './template-engine'
+import { buildLogger } from '@core/utils/build-logger'
 
 export class ComponentGenerator implements Generator {
-    name = 'component'
-    description = 'Generate a new React component'
+  name = 'component'
+  description = 'Generate a new React component'
 
-    async generate(context: GeneratorContext, options: GeneratorOptions): Promise<void> {
-        const template = this.getTemplate(options.template)
+  async generate(context: GeneratorContext, options: GeneratorOptions): Promise<void> {
+    const template = this.getTemplate(options.template)
 
-        if (template.hooks?.beforeGenerate) {
-            await template.hooks.beforeGenerate(context, options)
-        }
-
-        const files = await templateEngine.processTemplate(template, context, options)
-
-        if (options.dryRun) {
-            buildLogger.info(`\n📋 Would generate component '${options.name}':\n`)
-            for (const file of files) {
-                buildLogger.info(`${file.action === 'create' ? '📄' : '✏️'} ${file.path}`)
-            }
-            return
-        }
-
-        await templateEngine.generateFiles(files, options.dryRun)
-
-        if (template.hooks?.afterGenerate) {
-            const filePaths = files.map(f => f.path)
-            await template.hooks.afterGenerate(context, options, filePaths)
-        }
-
-        buildLogger.success(`Generated component '${options.name}' with ${files.length} files`)
+    if (template.hooks?.beforeGenerate) {
+      await template.hooks.beforeGenerate(context, options)
     }
 
-    private getTemplate(templateName?: string): Template {
-        switch (templateName) {
-            case 'functional':
-                return this.getFunctionalTemplate()
-            case 'page':
-                return this.getPageTemplate()
-            case 'form':
-                return this.getFormTemplate()
-            case 'full':
-                return this.getFullTemplate()
-            default:
-                return this.getBasicTemplate()
-        }
+    const files = await templateEngine.processTemplate(template, context, options)
+
+    if (options.dryRun) {
+      buildLogger.info(`\n📋 Would generate component '${options.name}':\n`)
+      for (const file of files) {
+        buildLogger.info(`${file.action === 'create' ? '📄' : '✏️'} ${file.path}`)
+      }
+      return
     }
 
-    private getBasicTemplate(): Template {
-        return {
-            name: 'basic-component',
-            description: 'Basic React component with TypeScript',
-            files: [
-                {
-                    path: 'app/client/src/components/{{pascalName}}/{{pascalName}}.tsx',
-                    content: `import React from 'react'
+    await templateEngine.generateFiles(files, options.dryRun)
+
+    if (template.hooks?.afterGenerate) {
+      const filePaths = files.map((f) => f.path)
+      await template.hooks.afterGenerate(context, options, filePaths)
+    }
+
+    buildLogger.success(`Generated component '${options.name}' with ${files.length} files`)
+  }
+
+  private getTemplate(templateName?: string): Template {
+    switch (templateName) {
+      case 'functional':
+        return this.getFunctionalTemplate()
+      case 'page':
+        return this.getPageTemplate()
+      case 'form':
+        return this.getFormTemplate()
+      case 'full':
+        return this.getFullTemplate()
+      default:
+        return this.getBasicTemplate()
+    }
+  }
+
+  private getBasicTemplate(): Template {
+    return {
+      name: 'basic-component',
+      description: 'Basic React component with TypeScript',
+      files: [
+        {
+          path: 'app/client/src/components/{{pascalName}}/{{pascalName}}.tsx',
+          content: `import React from 'react'
 import './{{pascalName}}.css'
 
 export interface {{pascalName}}Props {
@@ -78,11 +78,11 @@ export const {{pascalName}}: React.FC<{{pascalName}}Props> = ({
 }
 
 export default {{pascalName}}
-`
-                },
-                {
-                    path: 'app/client/src/components/{{pascalName}}/{{pascalName}}.css',
-                    content: `.{{kebabName}} {
+`,
+        },
+        {
+          path: 'app/client/src/components/{{pascalName}}/{{pascalName}}.css',
+          content: `.{{kebabName}} {
   /* Add your styles here */
   padding: 1rem;
   border: 1px solid #e2e8f0;
@@ -107,37 +107,37 @@ export default {{pascalName}}
     font-size: 1.125rem;
   }
 }
-`
-                },
-                {
-                    path: 'app/client/src/components/{{pascalName}}/index.ts',
-                    content: `export { {{pascalName}}, type {{pascalName}}Props } from './{{pascalName}}'
+`,
+        },
+        {
+          path: 'app/client/src/components/{{pascalName}}/index.ts',
+          content: `export { {{pascalName}}, type {{pascalName}}Props } from './{{pascalName}}'
 export { default } from './{{pascalName}}'
-`
-                }
-            ],
-            hooks: {
-                afterGenerate: async (context, options, files) => {
-                    context.logger.info(`Generated component files:`)
-                    files.forEach(file => {
-                        context.logger.info(`  - ${file}`)
-                    })
-                    context.logger.info(`\nUsage example:`)
-                    context.logger.info(`import { ${options.name} } from './components/${options.name}'`)
-                    context.logger.info(`\n<${options.name}>Content here</${options.name}>`)
-                }
-            }
-        }
+`,
+        },
+      ],
+      hooks: {
+        afterGenerate: async (context, options, files) => {
+          context.logger.info(`Generated component files:`)
+          files.forEach((file) => {
+            context.logger.info(`  - ${file}`)
+          })
+          context.logger.info(`\nUsage example:`)
+          context.logger.info(`import { ${options.name} } from './components/${options.name}'`)
+          context.logger.info(`\n<${options.name}>Content here</${options.name}>`)
+        },
+      },
     }
+  }
 
-    private getFunctionalTemplate(): Template {
-        return {
-            name: 'functional-component',
-            description: 'Functional component with hooks',
-            files: [
-                {
-                    path: 'app/client/src/components/{{pascalName}}/{{pascalName}}.tsx',
-                    content: `import React, { useState, useEffect } from 'react'
+  private getFunctionalTemplate(): Template {
+    return {
+      name: 'functional-component',
+      description: 'Functional component with hooks',
+      files: [
+        {
+          path: 'app/client/src/components/{{pascalName}}/{{pascalName}}.tsx',
+          content: `import React, { useState, useEffect } from 'react'
 import './{{pascalName}}.css'
 
 export interface {{pascalName}}Props {
@@ -203,11 +203,11 @@ export const {{pascalName}}: React.FC<{{pascalName}}Props> = ({
 }
 
 export default {{pascalName}}
-`
-                },
-                {
-                    path: 'app/client/src/components/{{pascalName}}/{{pascalName}}.css',
-                    content: `.{{kebabName}} {
+`,
+        },
+        {
+          path: 'app/client/src/components/{{pascalName}}/{{pascalName}}.css',
+          content: `.{{kebabName}} {
   padding: 1.5rem;
   border: 1px solid #e2e8f0;
   border-radius: 0.75rem;
@@ -275,171 +275,56 @@ export default {{pascalName}}
     font-size: 1.25rem;
   }
 }
-`
-                },
-                {
-                    path: 'app/client/src/components/{{pascalName}}/index.ts',
-                    content: `export { {{pascalName}}, type {{pascalName}}Props } from './{{pascalName}}'
+`,
+        },
+        {
+          path: 'app/client/src/components/{{pascalName}}/index.ts',
+          content: `export { {{pascalName}}, type {{pascalName}}Props } from './{{pascalName}}'
 export { default } from './{{pascalName}}'
-`
-                }
-            ]
-        }
+`,
+        },
+      ],
     }
+  }
 
-    private getPageTemplate(): Template {
-        return {
-            name: 'page-component',
-            description: 'Page component with layout and SEO',
-            files: [
-                {
-                    path: 'app/client/src/pages/{{pascalName}}Page/{{pascalName}}Page.tsx',
-                    content: `import React, { useEffect } from 'react'
-import './{{pascalName}}Page.css'
+  private getPageTemplate(): Template {
+    return {
+      name: 'page-component',
+      description: 'Page: the file name becomes the route',
+      files: [
+        {
+          path: 'app/client/src/pages/{{kebabName}}.tsx',
+          content: `export const title = '{{pascalName}}'
+export const description = '{{pascalName}} page'
 
-export interface {{pascalName}}PageProps {
-  className?: string
-}
-
-export const {{pascalName}}Page: React.FC<{{pascalName}}PageProps> = ({ 
-  className = '',
-  ...props 
-}) => {
-  useEffect(() => {
-    // Set page title
-    document.title = '{{pascalName}} - FluxStack App'
-    
-    // Set meta description
-    const metaDescription = document.querySelector('meta[name="description"]')
-    if (metaDescription) {
-      metaDescription.setAttribute('content', '{{pascalName}} page description')
-    }
-  }, [])
-
+export default function {{pascalName}}Page() {
   return (
-    <div className={\`{{kebabName}}-page \${className}\`.trim()} {...props}>
-      <header className="{{kebabName}}-page__header">
-        <h1>{{pascalName}}</h1>
-        <p className="{{kebabName}}-page__subtitle">
-          Welcome to the {{pascalName}} page
-        </p>
-      </header>
-
-      <main className="{{kebabName}}-page__main">
-        <section className="{{kebabName}}-page__section">
-          <h2>Section Title</h2>
-          <p>Add your page content here.</p>
-        </section>
-      </main>
-
-      <footer className="{{kebabName}}-page__footer">
-        <p>&copy; {new Date().getFullYear()} FluxStack App</p>
-      </footer>
+    <div className="mx-auto max-w-3xl px-4 py-10">
+      <h1 className="text-4xl font-semibold text-white">{{pascalName}}</h1>
+      <p className="mt-4 text-gray-400">Edit app/client/src/pages/{{kebabName}}.tsx</p>
     </div>
   )
 }
-
-export default {{pascalName}}Page
-`
-                },
-                {
-                    path: 'app/client/src/pages/{{pascalName}}Page/{{pascalName}}Page.css',
-                    content: `.{{kebabName}}-page {
-  min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-}
-
-.{{kebabName}}-page__header {
-  padding: 2rem;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  color: white;
-  text-align: center;
-}
-
-.{{kebabName}}-page__header h1 {
-  margin: 0 0 0.5rem 0;
-  font-size: 2.5rem;
-  font-weight: 700;
-}
-
-.{{kebabName}}-page__subtitle {
-  margin: 0;
-  font-size: 1.125rem;
-  opacity: 0.9;
-}
-
-.{{kebabName}}-page__main {
-  flex: 1;
-  padding: 2rem;
-  max-width: 1200px;
-  margin: 0 auto;
-  width: 100%;
-}
-
-.{{kebabName}}-page__section {
-  margin-bottom: 2rem;
-}
-
-.{{kebabName}}-page__section h2 {
-  margin: 0 0 1rem 0;
-  font-size: 1.75rem;
-  font-weight: 600;
-  color: #2d3748;
-}
-
-.{{kebabName}}-page__section p {
-  margin: 0;
-  line-height: 1.6;
-  color: #4a5568;
-}
-
-.{{kebabName}}-page__footer {
-  padding: 1rem 2rem;
-  background-color: #f7fafc;
-  border-top: 1px solid #e2e8f0;
-  text-align: center;
-  color: #718096;
-}
-
-/* Responsive styles */
-@media (max-width: 768px) {
-  .{{kebabName}}-page__header {
-    padding: 1.5rem 1rem;
-  }
-  
-  .{{kebabName}}-page__header h1 {
-    font-size: 2rem;
-  }
-  
-  .{{kebabName}}-page__main {
-    padding: 1.5rem 1rem;
-  }
-  
-  .{{kebabName}}-page__section h2 {
-    font-size: 1.5rem;
-  }
-}
-`
-                },
-                {
-                    path: 'app/client/src/pages/{{pascalName}}Page/index.ts',
-                    content: `export { {{pascalName}}Page, type {{pascalName}}PageProps } from './{{pascalName}}Page'
-export { default } from './{{pascalName}}Page'
-`
-                }
-            ]
-        }
+`,
+        },
+      ],
+      hooks: {
+        afterGenerate: async (context, options) => {
+          context.logger.info(`Page at /${templateEngine.names(options.name).kebabName}`)
+          context.logger.info('With RSC_ENABLED=false (SPA), add the route in app/client/src/App.tsx instead')
+        },
+      },
     }
+  }
 
-    private getFormTemplate(): Template {
-        return {
-            name: 'form-component',
-            description: 'Form component with validation',
-            files: [
-                {
-                    path: 'app/client/src/components/{{pascalName}}Form/{{pascalName}}Form.tsx',
-                    content: `import React, { useState } from 'react'
+  private getFormTemplate(): Template {
+    return {
+      name: 'form-component',
+      description: 'Form component with validation',
+      files: [
+        {
+          path: 'app/client/src/components/{{pascalName}}Form/{{pascalName}}Form.tsx',
+          content: `import React, { useState } from 'react'
 import './{{pascalName}}Form.css'
 
 export interface {{pascalName}}FormData {
@@ -579,11 +464,11 @@ export const {{pascalName}}Form: React.FC<{{pascalName}}FormProps> = ({
 }
 
 export default {{pascalName}}Form
-`
-                },
-                {
-                    path: 'app/client/src/components/{{pascalName}}Form/{{pascalName}}Form.css',
-                    content: `.{{kebabName}}-form {
+`,
+        },
+        {
+          path: 'app/client/src/components/{{pascalName}}Form/{{pascalName}}Form.css',
+          content: `.{{kebabName}}-form {
   max-width: 500px;
   padding: 2rem;
   border: 1px solid #e2e8f0;
@@ -674,27 +559,27 @@ export default {{pascalName}}Form
     font-size: 1.25rem;
   }
 }
-`
-                },
-                {
-                    path: 'app/client/src/components/{{pascalName}}Form/index.ts',
-                    content: `export { {{pascalName}}Form, type {{pascalName}}FormProps, type {{pascalName}}FormData } from './{{pascalName}}Form'
+`,
+        },
+        {
+          path: 'app/client/src/components/{{pascalName}}Form/index.ts',
+          content: `export { {{pascalName}}Form, type {{pascalName}}FormProps, type {{pascalName}}FormData } from './{{pascalName}}Form'
 export { default } from './{{pascalName}}Form'
-`
-                }
-            ]
-        }
+`,
+        },
+      ],
     }
+  }
 
-    private getFullTemplate(): Template {
-        return {
-            name: 'full-component',
-            description: 'Complete component with tests and stories',
-            files: [
-                ...this.getBasicTemplate().files,
-                {
-                    path: 'app/client/src/components/{{pascalName}}/{{pascalName}}.test.tsx',
-                    content: `import React from 'react'
+  private getFullTemplate(): Template {
+    return {
+      name: 'full-component',
+      description: 'Complete component with tests and stories',
+      files: [
+        ...this.getBasicTemplate().files,
+        {
+          path: 'app/client/src/components/{{pascalName}}/{{pascalName}}.test.tsx',
+          content: `import React from 'react'
 import { render, screen } from '@testing-library/react'
 import { {{pascalName}} } from './{{pascalName}}'
 
@@ -718,11 +603,11 @@ describe('{{pascalName}}', () => {
     expect(screen.getByText('Test content')).toBeInTheDocument()
   })
 })
-`
-                },
-                {
-                    path: 'app/client/src/components/{{pascalName}}/{{pascalName}}.stories.tsx',
-                    content: `import type { Meta, StoryObj } from '@storybook/react'
+`,
+        },
+        {
+          path: 'app/client/src/components/{{pascalName}}/{{pascalName}}.stories.tsx',
+          content: `import type { Meta, StoryObj } from '@storybook/react'
 import { {{pascalName}} } from './{{pascalName}}'
 
 const meta: Meta<typeof {{pascalName}}> = {
@@ -763,9 +648,9 @@ export const WithChildren: Story = {
     ),
   },
 }
-`
-                }
-            ]
-        }
+`,
+        },
+      ],
     }
+  }
 }

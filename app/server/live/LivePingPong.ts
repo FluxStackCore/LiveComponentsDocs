@@ -13,6 +13,10 @@ import type { PingPongDemo as _Client } from '@client/src/live/PingPongDemo'
 export class LivePingPong extends LiveComponent<typeof LivePingPong.defaultState> {
   static componentName = 'LivePingPong'
   static publicActions = ['ping'] as const
+  // O cliente só muda o estado pelas actions.
+  static updatableFields = []
+  // O nome é escolhido na página, ao montar
+  static mountFields = ['username']
   static defaultState = {
     username: '',
     onlineCount: 0,
@@ -20,17 +24,19 @@ export class LivePingPong extends LiveComponent<typeof LivePingPong.defaultState
     lastPingBy: null as string | null,
   }
 
-  private pongUnsub: (() => void) | null = null
+  private unsubs: (() => void)[] = []
 
   constructor(
     initialState: Partial<typeof LivePingPong.defaultState> = {},
     ws: FluxStackWebSocket,
-    options?: { room?: string; userId?: string }
+    options?: { room?: string; userId?: string },
   ) {
     super(initialState, ws, options)
 
     const room = this.$room(PingRoom, 'global')
-    room.join()
+    // Antes do join: a própria entrada também atualiza o contador.
+    this.unsubs.push(room.on('presence:changed', ({ onlineCount }) => this.setState({ onlineCount })))
+    room.join().catch((err: unknown) => console.error('[LivePingPong] falha ao entrar na sala:', err))
 
     // Sync room state on join
     this.setState({
@@ -40,12 +46,14 @@ export class LivePingPong extends LiveComponent<typeof LivePingPong.defaultState
     })
 
     // Listen for pong events (binary msgpack)
-    this.pongUnsub = room.on('pong', (data) => {
-      this.setState({
-        totalPings: this.state.totalPings + 1,
-        lastPingBy: data.from,
-      })
-    })
+    this.unsubs.push(
+      room.on('pong', (data) => {
+        this.setState({
+          totalPings: this.state.totalPings + 1,
+          lastPingBy: data.from,
+        })
+      }),
+    )
   }
 
   async ping(payload: { seq: number }) {
@@ -55,7 +63,8 @@ export class LivePingPong extends LiveComponent<typeof LivePingPong.defaultState
   }
 
   destroy() {
-    this.pongUnsub?.()
+    this.unsubs.forEach((fn) => fn())
+    this.unsubs = []
     super.destroy()
   }
 }

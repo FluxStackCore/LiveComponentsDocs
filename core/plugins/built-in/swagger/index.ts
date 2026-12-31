@@ -1,6 +1,10 @@
 import { swagger } from '@elysiajs/swagger'
+import { Elysia } from 'elysia'
 import type { FluxStack, PluginContext } from '@core/plugins/types'
+import { getElysiaApp } from '@core/plugins/host-app'
 import { appConfig, serverConfig, pluginsConfig } from '@config'
+import { swaggerIntro, swaggerSecuritySchemes, swaggerTags } from '@config/system/swagger.config'
+import { CLIENT_HOOKS_SCRIPT, completeDocument, type OpenApiDocument } from './document'
 
 type Plugin = FluxStack.Plugin
 
@@ -8,12 +12,41 @@ type Plugin = FluxStack.Plugin
 function parseServers(str: string): Array<{ url: string; description: string }> {
   if (!str?.trim()) return []
 
-  return str.split(',')
-    .map(s => {
-      const [url, desc] = s.split('|').map(p => p.trim())
+  return str
+    .split(',')
+    .map((s) => {
+      const [url, desc] = s.split('|').map((p) => p.trim())
       return { url: url || '', description: desc || 'Server' }
     })
-    .filter(s => s.url)
+    .filter((s) => s.url)
+}
+
+/** Página e JSON do Swagger, com o que falta neles (ver `document.ts`). */
+export function documentation(config: NonNullable<Parameters<typeof swagger>[0]>, intro?: string) {
+  const source = swagger(config)
+  const app = new Elysia({ name: 'fluxstack-documentation' })
+  // O que `.use(source)` faria. `app` só responde pelo servidor todo depois de registrado nele.
+  Object.assign(source, {
+    getGlobalRoutes: () => app['getGlobalRoutes'](),
+    getGlobalDefinitions: () => app['getGlobalDefinitions'](),
+  })
+
+  for (const { path, handler } of source.routes) {
+    app.get(
+      path,
+      async (context) => {
+        const result: unknown = typeof handler === 'function' ? await handler(context) : handler
+        if (!(result instanceof Response)) return completeDocument(result as OpenApiDocument, intro)
+        const html = await result.clone().text()
+        return new Response(
+          html.replace('</head>', () => `${CLIENT_HOOKS_SCRIPT}</head>`),
+          { headers: result.headers },
+        )
+      },
+      { detail: { hide: true } },
+    )
+  }
+  return app
 }
 
 export const swaggerPlugin: Plugin = {
@@ -32,25 +65,31 @@ export const swaggerPlugin: Plugin = {
       return
     }
 
+    if (pluginsConfig.swaggerAuthEnabled && !pluginsConfig.swaggerAuthPassword) {
+      throw new Error('SWAGGER_AUTH_ENABLED=true needs SWAGGER_AUTH_PASSWORD: without it the docs would be open')
+    }
+
     // Build servers list
     const servers = parseServers((pluginsConfig.swaggerServers as string) ?? '')
     if (servers.length === 0) {
-      servers.push({
-        url: `http://${serverConfig.server.host}:${serverConfig.server.port}`,
-        description: 'Development server'
-      })
+      // Relativo: vale em qualquer endereço de onde a documentação for aberta.
+      servers.push({ url: '/', description: 'Este servidor' })
     }
 
     // Swagger configuration
     const config = {
       path: (pluginsConfig.swaggerPath as string) ?? '/swagger',
+      // Sem versão fixa, a página roda no navegador o que o CDN publicar amanhã.
+      scalarVersion: '1.89.0',
       documentation: {
         info: {
           title: (pluginsConfig.swaggerTitle as string) ?? (appConfig.name as string) ?? 'FluxStack API',
           version: (pluginsConfig.swaggerVersion as string) ?? (appConfig.version as string) ?? '1.0.0',
-          description: (pluginsConfig.swaggerDescription as string) ?? 'API documentation'
+          description: pluginsConfig.swaggerDescription || 'API do app',
         },
-        servers
+        servers,
+        tags: swaggerTags,
+        components: { securitySchemes: swaggerSecuritySchemes },
       },
       exclude: (pluginsConfig.swaggerExcludePaths as string[]) ?? [],
       swaggerOptions: {
@@ -58,14 +97,14 @@ export const swaggerPlugin: Plugin = {
         displayRequestDuration: pluginsConfig.swaggerDisplayRequestDuration,
         filter: pluginsConfig.swaggerEnableFilter,
         showExtensions: pluginsConfig.swaggerShowExtensions,
-        tryItOutEnabled: pluginsConfig.swaggerTryItOutEnabled
-      }
+        tryItOutEnabled: pluginsConfig.swaggerTryItOutEnabled,
+      },
     }
 
     // Add Basic Auth if enabled
-    if (pluginsConfig.swaggerAuthEnabled && pluginsConfig.swaggerAuthPassword) {
-      ;(context.app as Record<string, Function>).onBeforeHandle({ as: 'global' }, ({ request, set, path }: { request: Request; set: { status?: number; headers: Record<string, string> }; path: string }) => {
-        if (!path.startsWith((pluginsConfig.swaggerPath as string) ?? '/swagger')) return
+    if (pluginsConfig.swaggerAuthEnabled) {
+      getElysiaApp(context).onBeforeHandle({ as: 'global' }, ({ request, set, path }) => {
+        if (!path.startsWith((pluginsConfig.swaggerPath as string) ?? '/swagger')) return undefined
 
         const authHeader = request.headers.get('authorization')
         if (!authHeader?.startsWith('Basic ')) {
@@ -74,22 +113,20 @@ export const swaggerPlugin: Plugin = {
           return { error: 'Authentication required' }
         }
 
-        const [username, password] = Buffer.from(authHeader.substring(6), 'base64')
-          .toString('utf-8')
-          .split(':')
+        const [username, password] = Buffer.from(authHeader.substring(6), 'base64').toString('utf-8').split(':')
 
-        if (username !== pluginsConfig.swaggerAuthUsername ||
-            password !== pluginsConfig.swaggerAuthPassword) {
+        if (username !== pluginsConfig.swaggerAuthUsername || password !== pluginsConfig.swaggerAuthPassword) {
           set.status = 401
           set.headers['WWW-Authenticate'] = 'Basic realm="Swagger"'
           return { error: 'Invalid credentials' }
         }
+        return undefined
       })
 
       context.logger.debug(`Swagger auth enabled (user: ${pluginsConfig.swaggerAuthUsername})`)
     }
 
-    ;(context.app as Record<string, Function>).use(swagger(config))
+    getElysiaApp(context).use(documentation(config, swaggerIntro))
     context.logger.debug(`Swagger enabled at ${pluginsConfig.swaggerPath}`)
   },
 
@@ -98,7 +135,7 @@ export const swaggerPlugin: Plugin = {
 
     const url = `http://${serverConfig.server.host}:${serverConfig.server.port}${pluginsConfig.swaggerPath}`
     context.logger.debug(`Swagger available at: ${url}`)
-  }
+  },
 }
 
 export default swaggerPlugin

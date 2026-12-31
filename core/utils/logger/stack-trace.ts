@@ -26,12 +26,17 @@ export function getCallerInfo(): CallerInfo {
     const err = new Error()
     let stack: NodeJS.CallSite[] = []
 
-    Error.prepareStackTrace = (_: Error, stackTraces: NodeJS.CallSite[]) => stackTraces
-    stack = err.stack as unknown as NodeJS.CallSite[]
+    // `err.stack` é string no tipo; capturamos os CallSites pelo próprio hook (chamado ao ler `stack`).
+    Error.prepareStackTrace = (_: Error, stackTraces: NodeJS.CallSite[]) => {
+      stack = stackTraces
+      return ''
+    }
+    void err.stack
 
     // Find the first frame that is not from the logger
     for (let i = 2; i < stack.length; i++) {
       const callSite = stack[i]
+      if (callSite === undefined) continue
       const fileName = callSite.getFileName()
 
       if (
@@ -53,7 +58,7 @@ export function getCallerInfo(): CallerInfo {
         callerInfo = {
           file: relativeFile,
           line: lineNumber,
-          function: callSite.getFunctionName() || 'anonymous'
+          function: callSite.getFunctionName() || 'anonymous',
         }
 
         // Cache the result
@@ -69,11 +74,11 @@ export function getCallerInfo(): CallerInfo {
         break
       }
     }
-  } catch (error) {
+  } catch {
     // Silently fail - return default caller info
+  } finally {
+    Error.prepareStackTrace = originalFunc
   }
-
-  Error.prepareStackTrace = originalFunc
   return callerInfo
 }
 

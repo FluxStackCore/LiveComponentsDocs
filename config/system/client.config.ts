@@ -3,7 +3,7 @@
  * Declarative client, proxy and Vite dev server configuration
  */
 
-import { defineConfig, defineNestedConfig, config } from '@fluxstack/config'
+import { defineNestedConfig, config } from '../../core/config/define'
 
 const isProduction = process.env.NODE_ENV === 'production'
 const isDevelopment = process.env.NODE_ENV !== 'production'
@@ -22,9 +22,9 @@ const viteSchema = {
 
   enableLogging: config.boolean('ENABLE_VITE_PROXY_LOGS', false),
 
-  logLevel: config.enum('VITE_LOG_LEVEL', ['error' , 'warn' , 'info', 'silent'], undefined),
+  logLevel: config.enum('VITE_LOG_LEVEL', ['error', 'warn', 'info', 'silent'], undefined),
 
-  allowedHosts: config.array('VITE_ALLOWED_HOSTS', ['localhost'])
+  allowedHosts: config.array('VITE_ALLOWED_HOSTS', ['localhost']),
 } as const
 
 /**
@@ -45,7 +45,7 @@ const buildSchema = {
 
   chunkSizeWarningLimit: config.number('CLIENT_CHUNK_SIZE_WARNING', 500), // KB
 
-  emptyOutDir: config.boolean('CLIENT_EMPTY_OUTDIR', true)
+  emptyOutDir: config.boolean('CLIENT_EMPTY_OUTDIR', true),
 } as const
 
 /**

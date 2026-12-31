@@ -1,4 +1,4 @@
-// 🔒 LiveProtectedChat - Exemplo de Live Component com autenticação
+// LiveProtectedChat - Exemplo de Live Component com autenticação
 //
 // Demonstra como usar o sistema de auth em Live Components:
 // - static auth: define que o componente requer autenticação
@@ -10,17 +10,10 @@
 
 import { LiveComponent } from '@core/types/types'
 import type { LiveComponentAuth, LiveActionAuthMap } from '@core/types/types'
-
-interface ChatMessage {
-  id: number
-  userId: string
-  text: string
-  timestamp: number
-  isAdmin: boolean
-}
+import { ProtectedChatRoom, type ProtectedChatMessage } from './rooms/ProtectedChatRoom'
 
 interface ProtectedChatState {
-  messages: ChatMessage[]
+  messages: ProtectedChatMessage[]
   userCount: number
   currentUser: string | null
   isAdmin: boolean
@@ -29,6 +22,8 @@ interface ProtectedChatState {
 export class LiveProtectedChat extends LiveComponent<ProtectedChatState> {
   static componentName = 'LiveProtectedChat'
   static publicActions = ['join', 'sendMessage', 'deleteMessage', 'clearMessages', 'getAuthInfo'] as const
+  // O cliente só muda o estado pelas actions.
+  static updatableFields = []
 
   static defaultState: ProtectedChatState = {
     messages: [],
@@ -37,53 +32,57 @@ export class LiveProtectedChat extends LiveComponent<ProtectedChatState> {
     isAdmin: false,
   }
 
-  // 🔒 Auth: componente requer autenticação
+  // Auth: componente requer autenticação
   static auth: LiveComponentAuth = {
     required: true,
   }
 
-  // 🔒 Auth por action: deleteMessage requer permissão 'chat.admin'
+  // Auth por action: deleteMessage requer permissão 'chat.admin'
   static actionAuth: LiveActionAuthMap = {
     deleteMessage: { permissions: ['chat.admin'] },
     clearMessages: { roles: ['admin'] },
   }
 
-  protected roomType = 'protected-chat'
+  private roomId: string | null = null
 
-  constructor(
-    initialState: Partial<ProtectedChatState>,
-    ws: any,
-    options?: { room?: string; userId?: string }
-  ) {
-    super(initialState, ws, options)
-
-    // Escutar mensagens de outros usuários na sala
-    this.onRoomEvent<ChatMessage>('NEW_MESSAGE', (msg) => {
-      const messages = [...this.state.messages, msg].slice(-50)
-      this.setState({ messages })
-    })
-
-    this.onRoomEvent<{ count: number }>('USER_COUNT', (data) => {
-      this.setState({ userCount: data.count })
-    })
+  /** Montado com `room`: entra direto. */
+  protected override async onMount() {
+    if (this.room) await this.join({ room: this.room })
   }
 
   /**
-   * Entra na sala e configura info do usuário autenticado
+   * Entra na sala (saindo da anterior) e configura info do usuário autenticado
    */
   async join(payload: { room: string }) {
-    this.$room(payload.room).join()
+    const room = this.$room(ProtectedChatRoom, payload.room)
+    const result = await room.join()
+    if (result.rejected) throw new Error(`Could not join room: ${result.reason}`)
 
-    // 🔒 Usar $auth para identificar o usuário
+    if (this.roomId !== payload.room) {
+      const previous = this.roomId
+      this.roomId = payload.room
+      if (previous) await this.$room(ProtectedChatRoom, previous).leave()
+      room.on('messages:changed', ({ messages }) => this.setState({ messages }))
+      room.on('presence:changed', ({ userCount }) => this.setState({ userCount }))
+    }
+
+    // Usar $auth para identificar o usuário
     const userId = this.$auth.session?.id || this.userId || 'anonymous'
     const isAdmin = this.$auth.hasRole('admin')
 
     this.setState({
       currentUser: userId,
       isAdmin,
+      messages: room.state.messages,
+      userCount: room.state.userCount,
     })
 
     return { success: true, userId, isAdmin }
+  }
+
+  private currentRoom() {
+    if (!this.roomId) throw new Error('Join a room first')
+    return this.$room(ProtectedChatRoom, this.roomId)
   }
 
   /**
@@ -94,20 +93,12 @@ export class LiveProtectedChat extends LiveComponent<ProtectedChatState> {
       throw new Error('Message cannot be empty')
     }
 
-    const message: ChatMessage = {
-      id: Date.now(),
+    // O evento da sala atualiza o estado de todos, inclusive o deste componente.
+    const message = this.currentRoom().addMessage({
       userId: this.$auth.session?.id || this.userId || 'unknown',
       text: payload.text.trim(),
-      timestamp: Date.now(),
       isAdmin: this.$auth.hasRole('admin'),
-    }
-
-    // Atualiza estado local + notifica outros na sala
-    this.emitRoomEventWithState(
-      'NEW_MESSAGE',
-      message,
-      { messages: [...this.state.messages, message].slice(-50) }
-    )
+    })
 
     return { success: true, messageId: message.id }
   }
@@ -117,12 +108,7 @@ export class LiveProtectedChat extends LiveComponent<ProtectedChatState> {
    * (protegido via static actionAuth)
    */
   async deleteMessage(payload: { messageId: number }) {
-    const messages = this.state.messages.filter(m => m.id !== payload.messageId)
-    this.setState({ messages })
-
-    // Notificar outros na sala
-    this.emitRoomEvent('MESSAGE_DELETED', { messageId: payload.messageId })
-
+    this.currentRoom().deleteMessage(payload.messageId)
     return { success: true }
   }
 
@@ -131,8 +117,7 @@ export class LiveProtectedChat extends LiveComponent<ProtectedChatState> {
    * (protegido via static actionAuth)
    */
   async clearMessages() {
-    this.setState({ messages: [] })
-    this.emitRoomEvent('MESSAGES_CLEARED', {})
+    this.currentRoom().clearMessages()
     return { success: true }
   }
 

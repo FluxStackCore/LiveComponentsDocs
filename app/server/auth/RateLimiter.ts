@@ -14,6 +14,7 @@
  */
 
 import type { CacheDriver } from '@server/cache/contracts'
+import { KeyedQueue } from '@server/cache/KeyedQueue'
 
 interface RateLimitEntry {
   count: number
@@ -22,17 +23,23 @@ interface RateLimitEntry {
 
 export class RateLimiter {
   private cache: CacheDriver
+  private queue = new KeyedQueue()
 
   constructor(cache: CacheDriver) {
     this.cache = cache
   }
 
   /**
-   * Registra uma tentativa para a chave.
+   * Registra uma tentativa para a chave e devolve o total. Tentativas simultâneas são contadas
+   * uma a uma; com várias instâncias sobre o mesmo Redis, a contagem pode passar por poucas.
    * @param key Chave identificadora (ex: 'login:user@email.com|127.0.0.1')
    * @param decaySeconds Tempo em segundos até o contador resetar
    */
-  async hit(key: string, decaySeconds: number = 60): Promise<number> {
+  hit(key: string, decaySeconds: number = 60): Promise<number> {
+    return this.queue.run(key, () => this.count(key, decaySeconds))
+  }
+
+  private async count(key: string, decaySeconds: number): Promise<number> {
     const cacheKey = `rate_limit:${key}`
     const entry = await this.cache.get<RateLimitEntry>(cacheKey)
     const now = Date.now()
@@ -51,10 +58,20 @@ export class RateLimiter {
     // Nova entrada
     const newEntry: RateLimitEntry = {
       count: 1,
-      expiresAt: now + (decaySeconds * 1000),
+      expiresAt: now + decaySeconds * 1000,
     }
     await this.cache.set(cacheKey, newEntry, decaySeconds)
     return 1
+  }
+
+  /** Desfaz um `hit` do que acabou não acontecendo. */
+  release(key: string): Promise<void> {
+    return this.queue.run(key, async () => {
+      const cacheKey = `rate_limit:${key}`
+      const entry = await this.cache.get<RateLimitEntry>(cacheKey)
+      const remainingTtl = entry ? Math.ceil((entry.expiresAt - Date.now()) / 1000) : 0
+      if (entry && remainingTtl > 0) await this.cache.set(cacheKey, { ...entry, count: entry.count - 1 }, remainingTtl)
+    })
   }
 
   /**

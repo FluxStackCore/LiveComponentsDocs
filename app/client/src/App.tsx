@@ -1,11 +1,12 @@
 import { useState, useEffect, useRef } from 'react'
-import { Routes, Route } from 'react-router'
+import { Routes, Route, useLocation, useNavigationType } from 'react-router'
 import { api } from './lib/eden-api'
-import { LiveComponentsProvider, useLiveComponents } from '@/core/client'
+import { useLiveComponents } from '@/core/client'
+import { LiveConnection } from './framework/LiveConnection'
 import { executeHook } from './lib/plugin-hooks'
 import { FormDemo } from './live/FormDemo'
 import { CounterDemo } from './live/CounterDemo'
-import { UploadDemo } from './live/UploadDemo'
+
 import { RoomChatDemo } from './live/RoomChatDemo'
 import { SharedCounterDemo } from './live/SharedCounterDemo'
 import { AuthDemo } from './live/AuthDemo'
@@ -20,12 +21,15 @@ import { ApiTestPage } from './pages/ApiTestPage'
 import { LiveDocsPage } from './pages/LiveDocsPage'
 
 function NotFoundPage() {
+  // SSR-safe: useLocation funciona no server (StaticRouter) e no client,
+  // diferente de window.location que quebra durante renderToString.
+  const { pathname } = useLocation()
   return (
     <div className="flex flex-col items-center justify-center min-h-[60vh] text-center px-4">
       <h1 className="text-6xl font-black text-white mb-4">404</h1>
       <p className="text-xl text-gray-400 mb-6">Pagina nao encontrada</p>
       <p className="text-sm text-gray-500 mb-8">
-        O caminho <code className="text-theme">{window.location.pathname}</code> nao existe.
+        O caminho <code className="text-theme">{pathname}</code> nao existe.
       </p>
       <a
         href="/"
@@ -35,6 +39,27 @@ function NotFoundPage() {
       </a>
     </div>
   )
+}
+
+function decodeHash(hash: string): string {
+  try {
+    return decodeURIComponent(hash.slice(1))
+  } catch {
+    return hash.slice(1)
+  }
+}
+
+/** Um link abre a página no topo, ou no `#trecho`. Em voltar e avançar, o navegador devolve a posição. */
+function ScrollOnNavigate() {
+  const { pathname, hash } = useLocation()
+  const type = useNavigationType()
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `pathname` diz que a página mudou
+  useEffect(() => {
+    if (type === 'POP') return
+    window.scrollTo(0, 0)
+    if (hash) document.getElementById(decodeHash(hash))?.scrollIntoView()
+  }, [pathname, hash, type])
+  return null
 }
 
 /**
@@ -64,6 +89,7 @@ function AppContent() {
   const [apiResponse, setApiResponse] = useState<string>('')
   const [isLoading, setIsLoading] = useState(false)
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: só ao abrir a página
   useEffect(() => {
     checkApiStatus()
   }, [])
@@ -104,7 +130,7 @@ function AppContent() {
     try {
       const { data, error } = await api.users.post({
         name: `Test User ${Date.now()}`,
-        email: `test${Date.now()}@example.com`
+        email: `test${Date.now()}@example.com`,
       })
       setApiResponse(JSON.stringify(error ?? data, null, 2))
     } catch (e) {
@@ -134,7 +160,14 @@ function AppContent() {
           path="/form"
           element={
             <DemoPage
-              note={<>? Este formul?rio usa <code className="text-theme">Live.use()</code> - cada campo sincroniza automaticamente com o servidor!</>}
+              title="Live Form"
+              description="Formulario com campos sincronizados pelo servidor, debounce e estado compartilhado pelo proxy Live."
+              note={
+                <>
+                  Este formulario usa <code className="text-theme">Live.use()</code> - cada campo sincroniza
+                  automaticamente com o servidor.
+                </>
+              }
             >
               <FormDemo />
             </DemoPage>
@@ -143,16 +176,11 @@ function AppContent() {
         <Route
           path="/counter"
           element={
-            <DemoPage>
+            <DemoPage
+              title="Counters"
+              description="Compare estado local, estado isolado por sala e estado compartilhado em tempo real."
+            >
               <CounterDemo />
-            </DemoPage>
-          }
-        />
-        <Route
-          path="/upload"
-          element={
-            <DemoPage>
-              <UploadDemo />
             </DemoPage>
           }
         />
@@ -160,7 +188,13 @@ function AppContent() {
           path="/shared-counter"
           element={
             <DemoPage
-              note={<>Contador compartilhado usando <code className="text-theme">LiveRoom</code> - abra em varias abas!</>}
+              title="Shared Counter"
+              description="Uma sala global sincroniza usuarios, eventos e estado entre abas abertas ao mesmo tempo."
+              note={
+                <>
+                  Contador compartilhado usando <code className="text-theme">LiveRoom</code> - abra em varias abas.
+                </>
+              }
             >
               <SharedCounterDemo />
             </DemoPage>
@@ -170,7 +204,11 @@ function AppContent() {
           path="/room-chat"
           element={
             <DemoPage
-              note={<>Chat com múltiplas salas usando o sistema <code className="text-theme">$room</code>.</>}
+              note={
+                <>
+                  Chat com múltiplas salas usando o sistema <code className="text-theme">$room</code>.
+                </>
+              }
             >
               <RoomChatDemo />
             </DemoPage>
@@ -180,7 +218,12 @@ function AppContent() {
           path="/auth"
           element={
             <DemoPage
-              note={<>🔒 Sistema de autenticação declarativo para Live Components com <code className="text-theme">$auth</code>!</>}
+              note={
+                <>
+                  🔒 Sistema de autenticação declarativo para Live Components com{' '}
+                  <code className="text-theme">$auth</code>!
+                </>
+              }
             >
               <AuthDemo />
             </DemoPage>
@@ -190,7 +233,12 @@ function AppContent() {
           path="/ping-pong"
           element={
             <DemoPage
-              note={<>Latency demo com <code className="text-theme-secondary">msgpack</code> binary codec - mensagens binárias no WebSocket!</>}
+              note={
+                <>
+                  Latency demo com <code className="text-theme-secondary">msgpack</code> binary codec - mensagens
+                  binárias no WebSocket!
+                </>
+              }
             >
               <PingPongDemo />
             </DemoPage>
@@ -233,25 +281,16 @@ function AppContent() {
 }
 
 function App() {
-  // In dev, connect WebSocket directly to backend (port 3000) to avoid
-  // Vite proxy overhead and HMR WebSocket contention on port 5173.
-  // In production, both are served from the same origin so auto-detect works.
-  const wsUrl = import.meta.env.DEV
-    ? 'ws://localhost:3000/api/live/ws'
-    : undefined
-
+  // Sem `url`: o WebSocket usa auto-detect (mesma origem da página). Acesse o
+  // app pela porta do Elysia (3000) — ele serve frontend (proxy Vite) + API +
+  // WS na mesma origem, então o WS resolve para ws(s)://<host>/api/live/ws.
+  // (Acessar o Vite cru na 5173 não tem WS Live — entre sempre pela 3000.)
   return (
-    <LiveComponentsProvider
-      url={wsUrl}
-      autoConnect={true}
-      reconnectInterval={1000}
-      maxReconnectAttempts={5}
-      heartbeatInterval={30000}
-      debug={false}
-    >
+    <LiveConnection>
       <PluginHookExecutor />
+      <ScrollOnNavigate />
       <AppContent />
-    </LiveComponentsProvider>
+    </LiveConnection>
   )
 }
 

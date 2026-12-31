@@ -7,45 +7,80 @@
  *
  * Frontend-only roda direto do core (core/client/standalone-entry.ts)
  *
- * 📖 Docs: ai-context/reference/plugin-security.md
+ * Docs (backend, plugins, páginas): https://github.com/FluxStackCore/FluxStack/tree/main/specs
  */
 
-import { FluxStackFramework } from "@core/server"
-import { vitePlugin } from "@core/plugins/built-in/vite"
-import { swaggerPlugin } from "@core/plugins/built-in/swagger"
-import { liveComponentsPlugin, registerAuthProvider } from "@core/server/live"
-import { appInstance } from "@server/app"
-import { appConfig } from "@config"
+import { FluxStackFramework, staticFilesPlugin } from '@core/server'
+import { vitePlugin } from '@core/plugins/built-in/vite'
+import { rscPlugin, setRscCacheDriver } from '@core/plugins/built-in/rsc'
+import { swaggerPlugin } from '@core/plugins/built-in/swagger'
+import { liveComponentsPlugin, registerAuthProvider } from '@core/server/live'
+import { appInstance } from '@server/app'
+import { appConfig } from '@config'
+import { cacheManager } from '@server/cache'
 
-// 🔒 External plugins — registered explicitly via .use() so the bundler
+// External plugins — registered explicitly via .use() so the bundler
 // includes them statically. Auto-discovery via node_modules/ was removed
 // in @fluxstack/plugin-kit@0.4.0 because it broke silently in production
 // bundles (dist/node_modules/ does not exist). Every plugin the app
 // wants to enable must be imported + `.use()`-d here.
-import { csrfProtectionPlugin } from "@fluxstack/plugin-csrf-protection"
+import { csrfProtectionPlugin } from '@fluxstack/plugin-csrf-protection'
 
-// 🔒 Auth provider para Live Components
-import { DevAuthProvider } from "./auth/DevAuthProvider"
+// Auth provider para Live Components
+import { DevAuthProvider, shouldEnableDevAuth } from './auth/DevAuthProvider'
 
-// 🔐 Auth system (Guard + Provider, Laravel-inspired)
-import { initAuth } from "@server/auth"
+// Auth system (Guard + Provider, Laravel-inspired)
+import { initAuth } from '@server/auth'
+import { SessionLiveAuth } from '@server/auth/live'
 
-// Registrar provider de desenvolvimento (tokens simples para testes)
-registerAuthProvider(new DevAuthProvider())
-if (process.env.NODE_ENV !== 'production') console.log('🔓 DevAuthProvider registered')
+// Tarefas em segundo plano. Na fila só da memória, somem ao reiniciar: ver app/server/background.ts
+import '@server/jobs'
 
-// Inicializar sistema de autenticação
+// Provider de desenvolvimento (tokens estáticos admin-token/user-token/mod-token).
+// NUNCA em produção (NODE_ENV=production desliga sem override); em dev/test pode
+// ser desligado com DEV_AUTH_ENABLED=false. Projetos gerados pelo create-fluxstack
+// copiam este arquivo, então herdam a mesma trava.
+if (shouldEnableDevAuth()) {
+  registerAuthProvider(new DevAuthProvider())
+  console.log('🔓 DevAuthProvider registered (dev only — DEV_AUTH_ENABLED=false desliga)')
+}
+
+// Contas e sessões ficam na memória e somem ao reiniciar. Para guardar: initAuth({ provider, sessionStore })
+// https://github.com/FluxStackCore/FluxStack/blob/main/LLMD/resources/database.md
 initAuth()
+
+// Mandar os erros do servidor a um serviço (Sentry etc.):
+//   import { onError } from '@core/server/monitoring'
+//   onError((error, { source, name, requestId }) => Sentry.captureException(error, { tags: { source, name, requestId } }))
 
 const framework = new FluxStackFramework()
   .use(swaggerPlugin)
   .use(liveComponentsPlugin)
   .use(csrfProtectionPlugin)
+  // /api/static/* (pasta public/) e /api/uploads/* (arquivos enviados pelo LiveUpload)
+  .use(staticFilesPlugin)
 
-// Vite apenas em full-stack
+// Storage do cache (páginas e `cached()`) é PROGRAMÁVEL: implemente `CacheDriver` (qualquer
+// storage) e injete-o aqui. O core não conhece os drivers do app: por padrão
+// injetamos o driver default do cacheManager (memory). Troque à vontade —
+// exemplos prontos: MemoryCacheDriver, FileCacheDriver, HybridCacheDriver.
+//
+//   import { HybridCacheDriver } from '@server/cache'
+//   setRscCacheDriver(new HybridCacheDriver({ dir: '.cache/pages' }))
+//
+setRscCacheDriver(cacheManager.driver())
+
+// Vite + RSC apenas em full-stack. O rscPlugin (priority 860) intercepta rotas
+// de página antes do vite (800); só age se RSC_ENABLED=true. RSC é o modo SSR
+// oficial.
 if (appConfig.mode !== 'backend-only') {
+  framework.use(rscPlugin)
   framework.use(vitePlugin)
 }
+
+// Quem entrou no site está logado nos Live Components. Por último: as regras de sala e de action
+// (`authorizeRoom`, `authorizeAction`) são as do primeiro provider registrado, que pode ser um seu.
+registerAuthProvider(new SessionLiveAuth())
 
 framework.routes(appInstance)
 await framework.listen()

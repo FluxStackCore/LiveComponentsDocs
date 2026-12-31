@@ -14,7 +14,7 @@ export function formatMessage(message: unknown, args: unknown[] = []): string {
     depth: LOGGER_CONFIG.objectDepth,
     colors: LOGGER_CONFIG.enableColors,
     compact: false,
-    breakLength: 100
+    breakLength: 100,
   }
 
   // Format the main message
@@ -35,8 +35,8 @@ export function formatMessage(message: unknown, args: unknown[] = []): string {
   // Format additional arguments (skip undefined values)
   if (args.length > 0) {
     const formattedArgs = args
-      .filter(arg => arg !== undefined) // Skip undefined values
-      .map(arg => {
+      .filter((arg) => arg !== undefined) // Skip undefined values
+      .map((arg) => {
         if (typeof arg === 'object' && arg !== null) {
           return inspect(arg, inspectOptions)
         }
@@ -52,6 +52,20 @@ export function formatMessage(message: unknown, args: unknown[] = []): string {
 
   return formattedMessage
 }
+
+// Controles que não são quebra de linha, tabulação nem a cor (ESC[31m) que o próprio logger usa
+// biome-ignore lint/suspicious/noControlCharactersInRegex: mostrar os caracteres de controle é a função disto
+const CONTROLS = /\u001b(?!\[[\d;]*m)|[\u0000-\u0008\u000b\u000c\u000e-\u001a\u001c-\u001f\u007f-\u009f]/g
+
+/**
+ * Só o começo do registro fica na margem. A mensagem pode ter texto escrito no navegador, e uma quebra de linha nele
+ * pareceria outro registro no log.
+ */
+export const indentRecord = (text: string): string =>
+  text
+    .trimEnd()
+    .replace(CONTROLS, (char) => `\\x${char.charCodeAt(0).toString(16).padStart(2, '0')}`)
+    .replace(/\r\n?|[\n\u2028\u2029]/g, '\n    ')
 
 /**
  * Format a section title

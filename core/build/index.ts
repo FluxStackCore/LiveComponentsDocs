@@ -1,13 +1,28 @@
-import { copyFileSync, writeFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync } from "fs"
-import { join } from "path"
-import type { FluxStackConfig } from "../config"
-import type { BuildResult, BuildManifest, BundleResult, OptimizationResult } from "../types/build"
-import { Bundler } from "./bundler"
-import { Optimizer } from "./optimizer"
-import { FLUXSTACK_VERSION } from "../utils/version"
-import { buildLogger } from "../utils/build-logger"
-import type { PluginRegistry } from "@fluxstack/plugin-kit"
-import type { BuildContext, BuildAssetContext, BuildErrorContext } from "../plugins/types"
+import {
+  copyFileSync,
+  cpSync,
+  writeFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+} from 'fs'
+import { join } from 'path'
+import type { FluxStackConfig } from '../config'
+import { pluginsConfig } from '@config'
+import { RESULT_MARK } from './prerender'
+import type { BuildResult, BundleResult } from '../types/build'
+import { BUILD_ONLY_PACKAGES, Bundler } from './bundler'
+import { startTypeCheck } from './type-check'
+import { runtimeDependencies } from './runtime-dependencies'
+import { cleanOutDir } from './clean'
+import { assertOnePagePerAddress } from '../utils/page-files'
+import { Optimizer } from './optimizer'
+import { buildLogger } from '../utils/build-logger'
+import type { PluginRegistry } from '@fluxstack/plugin-kit'
+import type { BuildContext, BuildAssetContext, BuildErrorContext } from '../plugins/types'
 
 /**
  * Runtime shape of config properties - the FluxStackConfig type uses
@@ -23,6 +38,7 @@ interface BuildConfigRuntime {
   mode: string
   external: string[]
   optimize: boolean
+  typeCheck: boolean
   optimization: {
     minify: boolean
     treeshake: boolean
@@ -64,11 +80,14 @@ type ResolvedFluxStackConfig = FluxStackConfig & {
   clientBuild: ClientBuildRuntime
 }
 
+/** Saída do `vite build` com RSC (client, rsc e ssr); o servidor lê daqui. */
+const CLIENT_DIST = join('app', 'client', 'dist')
+
 export class FluxStackBuilder {
   private config: ResolvedFluxStackConfig
   private bundler: Bundler
   private optimizer: Optimizer
-  private pluginRegistry?: PluginRegistry
+  private pluginRegistry?: PluginRegistry | undefined
 
   constructor(config: FluxStackConfig, pluginRegistry?: PluginRegistry) {
     this.config = config as ResolvedFluxStackConfig
@@ -80,7 +99,7 @@ export class FluxStackBuilder {
       compress: true,
       removeUnusedCSS: false,
       optimizeImages: false,
-      bundleAnalyzer: false
+      bundleAnalyzer: false,
     }
 
     const buildCfg = this.config.build
@@ -90,8 +109,8 @@ export class FluxStackBuilder {
       target: (buildCfg.target ?? 'bun') as 'bun' | 'node' | 'docker',
       outDir: buildCfg.outDir ?? 'dist',
       sourceMaps: buildCfg.sourceMaps ?? false,
-      minify: optimization.minify as boolean ?? true,
-      external: buildCfg.external || []
+      minify: (optimization.minify as boolean) ?? true,
+      external: buildCfg.external || [],
     })
 
     // Initialize optimizer with configuration
@@ -100,27 +119,83 @@ export class FluxStackBuilder {
       compress: Boolean(optimization.compress || false),
       removeUnusedCSS: Boolean(optimization.removeUnusedCSS || false),
       optimizeImages: Boolean(optimization.optimizeImages || false),
-      bundleAnalysis: Boolean(optimization.bundleAnalyzer || false)
+      bundleAnalysis: Boolean(optimization.bundleAnalyzer || false),
     })
   }
 
-  async buildClient() {
-    return await this.bundler.bundleClient({
+  async buildClient(): Promise<BundleResult> {
+    const result = await this.bundler.bundleClient({
       env: {
         VITE_BUILD_OUTDIR: this.config.clientBuild.outDir ?? 'dist/client',
-        VITE_BUILD_SOURCEMAPS: (this.config.clientBuild.sourceMaps ?? false).toString()
-      }
+        VITE_BUILD_SOURCEMAPS: (this.config.clientBuild.sourceMaps ?? false).toString(),
+      },
     })
+    if (!result.success) return result
+    const error = await this.prerender()
+    return error === null ? result : { ...result, success: false, error }
+  }
+
+  /** Gera as páginas do build RSC. Devolve o motivo da falha, ou null. */
+  private async prerender(): Promise<string | null> {
+    // SPA: a pasta pode ser sobra de um build com RSC.
+    if (!pluginsConfig.rscEnabled || !existsSync(join(CLIENT_DIST, 'rsc', 'index.js'))) return null
+    if (!pluginsConfig.rscPrerender) {
+      buildLogger.step('Páginas não geradas (RSC_PRERENDER=false)')
+      return null
+    }
+    buildLogger.step('Gerando páginas...')
+    const child = Bun.spawn({
+      cmd: [process.execPath, join(import.meta.dirname, 'prerender.ts')],
+      cwd: process.cwd(),
+      stdout: 'pipe',
+      stderr: 'pipe',
+      env: { ...process.env, NODE_ENV: 'production' },
+    })
+    const [stdout, stderr, exitCode] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+      child.exited,
+    ])
+    const message = stdout.split(RESULT_MARK)[1]?.trim()
+    if (exitCode === 0 && message) {
+      buildLogger.success(message)
+      return null
+    }
+    const error = message || stderr.trim() || `geração de páginas terminou com código ${exitCode}`
+    buildLogger.error(error)
+    return error
+  }
+
+  /** Começa a conferir os tipos. O que ela devolve espera o fim e diz o motivo da falha, ou null. */
+  private startTypeCheck(enabled: boolean): () => Promise<string | null> {
+    const check = enabled ? startTypeCheck() : null
+    if (!check) {
+      buildLogger.step(enabled ? 'Tipos não conferidos: o TypeScript não está instalado' : 'Tipos não conferidos')
+      return async () => null
+    }
+    return async () => {
+      const waitingSince = Date.now()
+      const { errors, durationMs } = await check
+      const time = buildLogger.formatDuration(durationMs)
+      if (errors === null) {
+        const extra = buildLogger.formatDuration(Date.now() - waitingSince)
+        buildLogger.success(`Tipos conferidos em ${time}, junto com o resto (${extra} a mais no build)`)
+        return null
+      }
+      buildLogger.error(`Erro de tipo:\n${errors}`)
+      buildLogger.info('Para gerar mesmo assim: bun run build --skip-type-check, ou BUILD_TYPE_CHECK=false')
+      return 'Erro de tipo'
+    }
   }
 
   async buildServer() {
-    return await this.bundler.bundleServer("app/server/index.ts")
+    return await this.bundler.bundleServer('app/server/index.ts')
   }
 
-  async buildExecutable(outputName?: string, options?: import("../types/build").BundleOptions) {
+  async buildExecutable(outputName?: string, options?: import('../types/build').BundleOptions) {
     // Use app name from config as default, fallback to "FluxStack"
-    const name = outputName || this.config.app.name || "FluxStack"
-    return await this.bundler.compileToExecutable("app/server/index.ts", name, options)
+    const name = outputName || this.config.app.name || 'FluxStack'
+    return await this.bundler.compileToExecutable('app/server/index.ts', name, options)
   }
 
   async createDockerFiles() {
@@ -145,24 +220,20 @@ export class FluxStackBuilder {
     const dockerfile = `# FluxStack Production Docker Image
 FROM oven/bun:${bunVersion}-alpine AS production
 
-WORKDIR /app
-
-# Copy package.json first for better caching
-COPY package.json ./
-
-# Install dependencies
-RUN bun install --frozen-lockfile
-
-# Copy built application
-COPY . .
-
 # Create non-root user
 RUN addgroup -g 1001 -S fluxstack && \\
-    adduser -S fluxstack -u 1001
-
-# Set permissions
-RUN chown -R fluxstack:fluxstack /app
+    adduser -S fluxstack -u 1001 -G fluxstack && \\
+    mkdir /app && chown fluxstack:fluxstack /app
 USER fluxstack
+WORKDIR /app
+
+# Only what the built server imports, at the exact versions used in the build.
+# Files are created with the right owner: a chown later would store them twice.
+COPY --chown=fluxstack:fluxstack package.json ./
+RUN bun install --production && rm -rf ~/.bun
+
+# Copy built application
+COPY --chown=fluxstack:fluxstack . .
 
 # Environment variables
 ENV NODE_ENV=production
@@ -187,10 +258,13 @@ services:
     build: .
     ports:
       - "3000:3000"
+    env_file: .env
     environment:
       - NODE_ENV=production
       - PORT=3000
     restart: unless-stopped
+    # Mais que SHUTDOWN_TIMEOUT_MS: tempo de terminar os pedidos em andamento
+    stop_grace_period: 15s
     healthcheck:
       test: ["CMD", "bun", "run", "-e", "fetch('http://localhost:3000/api/health').then(r => r.ok ? process.exit(0) : process.exit(1))"]
       interval: 30s
@@ -220,8 +294,9 @@ services:
 .git
 .gitignore
 README.md
-.env.local
-.env.*.local
+# Segredos entram ao rodar (env_file), nunca na imagem
+.env
+.env.*
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
@@ -238,20 +313,28 @@ coverage
     // Escrever arquivos no dist
     try {
       buildLogger.step('Writing Dockerfile...')
-      writeFileSync(join(distDir, "Dockerfile"), dockerfile)
+      writeFileSync(join(distDir, 'Dockerfile'), dockerfile)
       buildLogger.step('Writing docker-compose.yml...')
-      writeFileSync(join(distDir, "docker-compose.yml"), dockerCompose)
+      writeFileSync(join(distDir, 'docker-compose.yml'), dockerCompose)
       buildLogger.step('Writing .dockerignore...')
-      writeFileSync(join(distDir, ".dockerignore"), dockerignore)
+      writeFileSync(join(distDir, '.dockerignore'), dockerignore)
     } catch (error) {
       buildLogger.error(`Error writing Docker files: ${error}`)
       throw error
     }
 
+    // A imagem usa só esta pasta: leva junto o cliente e as páginas geradas.
+    if (existsSync(CLIENT_DIST)) {
+      const target = join(distDir, CLIENT_DIST)
+      rmSync(target, { recursive: true, force: true })
+      cpSync(CLIENT_DIST, target, { recursive: true })
+      buildLogger.success('Client build and prerendered pages copied')
+    }
+
     // Copiar .env ou criar um de exemplo
     const envPath = join(process.cwd(), '.env')
     const envExamplePath = join(process.cwd(), '.env.example')
-    const distEnvPath = join(distDir, ".env")
+    const distEnvPath = join(distDir, '.env')
 
     buildLogger.step('Configuring environment files...')
 
@@ -263,51 +346,38 @@ coverage
       envContent = envContent.replace(/VITE_NODE_ENV=development/g, 'VITE_NODE_ENV=production')
       // Write to dist
       writeFileSync(distEnvPath, envContent)
-      buildLogger.success("Environment file copied (NODE_ENV=production)")
+      buildLogger.success('Environment file copied (NODE_ENV=production)')
     } else if (existsSync(envExamplePath)) {
       copyFileSync(envExamplePath, distEnvPath)
-      buildLogger.success("Example environment file copied")
+      buildLogger.success('Example environment file copied')
     } else {
       // Criar um .env básico para produção
       const defaultEnv = `NODE_ENV=production
 PORT=3000
-FLUXSTACK_APP_NAME=fluxstack-app
-FLUXSTACK_APP_VERSION=${FLUXSTACK_VERSION}
 LOG_LEVEL=info
-MONITORING_ENABLED=true
 `
       writeFileSync(distEnvPath, defaultEnv)
-      buildLogger.success("Default environment file created")
+      buildLogger.success('Default environment file created')
     }
 
-    // Copy package.json for Docker build
-    const packageJsonPath = join(process.cwd(), 'package.json')
-    const distPackageJsonPath = join(distDir, 'package.json')
+    // Só o que o servidor pronto usa: o resto do node_modules já cumpriu o papel no build.
+    const { name = 'fluxstack-app', version = '1.0.0' } = existsSync('package.json')
+      ? (JSON.parse(readFileSync('package.json', 'utf-8')) as { name?: string; version?: string })
+      : {}
+    const dependencies = runtimeDependencies(
+      [distDir, join(CLIENT_DIST, 'rsc'), join(CLIENT_DIST, 'ssr')],
+      BUILD_ONLY_PACKAGES,
+    )
+    writeFileSync(
+      join(distDir, 'package.json'),
+      `${JSON.stringify({ name, version, private: true, type: 'module', dependencies }, null, 2)}\n`,
+    )
+    buildLogger.success(`package.json: ${Object.keys(dependencies).length} runtime dependencies`)
 
-    buildLogger.step('Copying package.json...')
-
-    if (existsSync(packageJsonPath)) {
-      copyFileSync(packageJsonPath, distPackageJsonPath)
-      buildLogger.success("Package.json copied successfully")
-    } else {
-      buildLogger.warn("package.json not found, creating minimal version...")
-      const minimalPackageJson = {
-        name: "fluxstack-app",
-        version: "1.0.0",
-        type: "module",
-        scripts: {
-          start: "bun run index.js"
-        },
-        dependencies: {}
-      }
-      writeFileSync(distPackageJsonPath, JSON.stringify(minimalPackageJson, null, 2))
-    }
-
-    buildLogger.success("Docker configuration completed")
+    buildLogger.success('Docker configuration completed')
   }
 
-
-  async build(): Promise<BuildResult> {
+  async build({ typeCheck = this.config.build.typeCheck ?? true } = {}): Promise<BuildResult> {
     buildLogger.header('⚡ FluxStack Build')
     buildLogger.startTimer()
 
@@ -317,7 +387,7 @@ MONITORING_ENABLED=true
       target: this.config.build.target ?? 'bun',
       outDir: this.config.build.outDir ?? 'dist',
       mode: (this.config.build.mode ?? 'production') as 'development' | 'production',
-      config: this.config
+      config: this.config,
     }
 
     try {
@@ -329,29 +399,30 @@ MONITORING_ENABLED=true
 
       // Validate configuration
       await this.validateConfig()
+      this.checkPages()
 
       // Clean output directory if requested
       if (this.config.build.clean) {
-        await this.clean()
+        this.clean()
       }
 
       // Execute onBuild hooks
       await this.executePluginHooks('onBuild', buildContext)
 
+      const typeErrors = this.startTypeCheck(typeCheck)
+
       // Build client and server
       const clientResult = await this.buildClient()
       const serverResult = await this.buildServer()
+      const typeError = await typeErrors()
 
       // Check if builds were successful
-      if (!clientResult.success || !serverResult.success) {
-        const errorMessage = clientResult.error || serverResult.error || "Build failed"
+      if (!clientResult.success || !serverResult.success || typeError) {
+        const errorMessage = clientResult.error || serverResult.error || typeError || 'Build failed'
 
         // Execute onBuildError hooks
         const buildErrorContext: BuildErrorContext = {
           error: new Error(errorMessage),
-          file: undefined,
-          line: undefined,
-          column: undefined
         }
         await this.executePluginHooks('onBuildError', buildErrorContext)
 
@@ -360,18 +431,20 @@ MONITORING_ENABLED=true
           duration: Date.now() - startTime,
           outputFiles: [],
           warnings: [],
-          errors: [{
-            message: errorMessage,
-            code: 'BUILD_FAILED'
-          }],
+          errors: [
+            {
+              message: errorMessage,
+              code: 'BUILD_FAILED',
+            },
+          ],
           stats: {
             totalSize: 0,
             gzippedSize: 0,
             chunkCount: 0,
             assetCount: 0,
             entryPoints: [],
-            dependencies: []
-          }
+            dependencies: [],
+          },
         }
       }
 
@@ -379,16 +452,13 @@ MONITORING_ENABLED=true
       await this.processAssets(this.config.build.outDir ?? 'dist')
 
       // Optimize build if enabled
-      let optimizationResult
+      let optimizationResult: Awaited<ReturnType<typeof this.optimizer.optimize>> | undefined
       if (this.config.build.optimize) {
         optimizationResult = await this.optimizer.optimize(this.config.build.outDir ?? 'dist')
       }
 
       // Create Docker files
       await this.createDockerFiles()
-
-      // Generate build manifest
-      const manifest = await this.generateManifest(clientResult, serverResult, optimizationResult)
 
       const duration = Date.now() - startTime
 
@@ -401,8 +471,11 @@ MONITORING_ENABLED=true
         { label: 'Output Directory', value: this.config.build.outDir ?? 'dist' },
         { label: 'Client Assets', value: clientResult.assets?.length || 0 },
         { label: 'Total Size', value: buildLogger.formatSize(optimizationResult?.optimizedSize || 0) },
-        { label: 'Compression', value: optimizationResult?.compressionRatio ? `${optimizationResult.compressionRatio.toFixed(2)}%` : 'N/A' },
-        { label: 'Docker Ready', value: '✓', highlight: true }
+        {
+          label: 'Compression',
+          value: optimizationResult?.compressionRatio ? `${optimizationResult.compressionRatio.toFixed(2)}%` : 'N/A',
+        },
+        { label: 'Docker Ready', value: '✓', highlight: true },
       ])
 
       return {
@@ -416,23 +489,19 @@ MONITORING_ENABLED=true
           gzippedSize: 0,
           chunkCount: 0,
           assetCount: clientResult.assets?.length || 0,
-          entryPoints: [serverResult.entryPoint || ""].filter(Boolean),
-          dependencies: []
-        }
+          entryPoints: [serverResult.entryPoint || ''].filter(Boolean),
+          dependencies: [],
+        },
       }
-
     } catch (error) {
       const duration = Date.now() - startTime
-      const errorMessage = error instanceof Error ? error.message : "Unknown build error"
+      const errorMessage = error instanceof Error ? error.message : 'Unknown build error'
 
       buildLogger.error(`Build failed: ${errorMessage}`)
 
       // Execute onBuildError hooks
       const buildErrorContext: BuildErrorContext = {
         error: error instanceof Error ? error : new Error(errorMessage),
-        file: undefined,
-        line: undefined,
-        column: undefined
       }
       await this.executePluginHooks('onBuildError', buildErrorContext)
 
@@ -441,19 +510,21 @@ MONITORING_ENABLED=true
         duration,
         outputFiles: [],
         warnings: [],
-        errors: [{
-          message: errorMessage,
-          code: 'BUILD_EXCEPTION',
-          stack: error instanceof Error ? error.stack : undefined
-        }],
+        errors: [
+          {
+            message: errorMessage,
+            code: 'BUILD_EXCEPTION',
+            ...(error instanceof Error && error.stack !== undefined ? { stack: error.stack } : {}),
+          },
+        ],
         stats: {
           totalSize: 0,
           gzippedSize: 0,
           chunkCount: 0,
           assetCount: 0,
           entryPoints: [],
-          dependencies: []
-        }
+          dependencies: [],
+        },
       }
     }
   }
@@ -461,84 +532,37 @@ MONITORING_ENABLED=true
   private async runPreBuildChecks(): Promise<void> {
     try {
       // Import and run version sync silently
-      const { syncVersion } = await import("../utils/sync-version")
+      const { syncVersion } = await import('../utils/sync-version')
       syncVersion(true) // Pass true for silent mode
-    } catch (error) {
+    } catch {
       // Silently handle pre-build check failures
       // Don't fail the build for pre-build check failures
     }
   }
 
+  /** Aqui, e não só na tabela de rotas: com RSC_PRERENDER=false o build não chega a abri-la. */
+  private checkPages(): void {
+    const pages = join('app', 'client', 'src', 'pages')
+    if (!pluginsConfig.rscEnabled || !existsSync(pages)) return
+    const files = readdirSync(pages, { recursive: true, encoding: 'utf8' }).filter((file) => file.endsWith('.tsx'))
+    assertOnePagePerAddress(files.map((file) => `/pages/${file.replace(/\\/g, '/')}`))
+  }
+
   private async validateConfig(): Promise<void> {
     // Validate build configuration
     if (!this.config.build.outDir) {
-      throw new Error("Build output directory not specified")
+      throw new Error('Build output directory not specified')
     }
 
     if (!this.config.build.target) {
-      throw new Error("Build target not specified")
+      throw new Error('Build target not specified')
     }
   }
 
-  private async clean(): Promise<void> {
-    // Clean output directory - implementation would go here
-    buildLogger.step("Cleaning output directory...")
-  }
-
-  private async generateManifest(
-    clientResult: BundleResult,
-    serverResult: BundleResult,
-    optimizationResult?: OptimizationResult
-  ): Promise<BuildManifest> {
-    const target = (this.config.build.target ?? 'bun') as import("../types/build").BuildTarget
-    const mode = (this.config.build.mode ?? 'production') as import("../types/build").BuildMode
-
-    // Map string asset paths to AssetManifest objects
-    const clientAssets: import("../types/build").AssetManifest[] = (clientResult.assets || []).map(
-      (assetPath) => ({
-        name: assetPath.split('/').pop() || assetPath,
-        file: assetPath,
-        size: 0,
-        hash: '',
-        type: 'asset'
-      })
-    )
-
-    return {
-      version: this.config.app.version ?? '0.0.0',
-      timestamp: new Date().toISOString(),
-      target,
-      mode,
-      client: {
-        entryPoints: [],
-        chunks: [],
-        assets: clientAssets,
-        publicPath: '/'
-      },
-      server: {
-        entryPoint: serverResult.entryPoint || '',
-        dependencies: [],
-        externals: this.config.build.external || []
-      },
-      assets: [],
-      optimization: {
-        minified: this.config.optimization?.minify ?? false,
-        treeshaken: this.config.optimization?.treeshake ?? false,
-        compressed: this.config.optimization?.compress ?? false,
-        originalSize: optimizationResult?.originalSize || 0,
-        optimizedSize: optimizationResult?.optimizedSize || 0,
-        compressionRatio: optimizationResult?.compressionRatio || 0
-      },
-      metrics: {
-        buildTime: clientResult.duration + serverResult.duration,
-        bundleTime: 0,
-        optimizationTime: optimizationResult?.duration || 0,
-        totalSize: optimizationResult?.optimizedSize || 0,
-        gzippedSize: 0,
-        chunkCount: 0,
-        assetCount: clientResult.assets?.length || 0
-      }
-    }
+  private clean(): void {
+    buildLogger.step('Cleaning output directory...')
+    const refused = cleanOutDir(this.config.build.outDir)
+    if (refused) buildLogger.warn(`Output directory not cleaned: ${refused}`)
   }
 
   /**
@@ -553,12 +577,14 @@ MONITORING_ENABLED=true
       const plugin = this.pluginRegistry.get(pluginName)
       if (!plugin) continue
 
-      const hookFn = (plugin as unknown as Record<string, unknown>)[hookName]
+      const hookFn = plugin[hookName]
       if (typeof hookFn === 'function') {
         try {
           await hookFn(context)
         } catch (error) {
-          buildLogger.error(`Plugin '${pluginName}' ${hookName} hook failed: ${error instanceof Error ? error.message : String(error)}`)
+          buildLogger.error(
+            `Plugin '${pluginName}' ${hookName} hook failed: ${error instanceof Error ? error.message : String(error)}`,
+          )
         }
       }
     }
@@ -588,7 +614,6 @@ MONITORING_ENABLED=true
               assetPath: fullPath,
               assetType,
               size: stat.size,
-              content: undefined // Could read file if plugins need it
             }
 
             await this.executePluginHooks('onBuildAsset', assetContext)
@@ -611,7 +636,8 @@ MONITORING_ENABLED=true
     if (ext === 'js' || ext === 'mjs' || ext === 'cjs') return 'js'
     if (ext === 'css') return 'css'
     if (ext === 'html' || ext === 'htm') return 'html'
-    if (ext === 'png' || ext === 'jpg' || ext === 'jpeg' || ext === 'gif' || ext === 'svg' || ext === 'webp') return 'image'
+    if (ext === 'png' || ext === 'jpg' || ext === 'jpeg' || ext === 'gif' || ext === 'svg' || ext === 'webp')
+      return 'image'
     if (ext === 'woff' || ext === 'woff2' || ext === 'ttf' || ext === 'eot' || ext === 'otf') return 'font'
 
     return 'other'

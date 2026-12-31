@@ -8,33 +8,44 @@
  * Providers: ONDE buscar usuários (memory, database...)
  */
 
-import { defineConfig, defineNestedConfig, config } from '@fluxstack/config'
+import { defineNestedConfig, config, integerBetween } from '../../core/config/define'
 
 // ===== Defaults =====
 
 const defaultsSchema = {
   guard: config.enum('AUTH_DEFAULT_GUARD', ['session', 'token'] as const, 'session'),
-  provider: config.enum('AUTH_DEFAULT_PROVIDER', ['memory', 'database'] as const, 'memory'),
 } as const
 
 // ===== Password Hashing =====
 
 const passwordsSchema = {
   hashAlgorithm: config.enum('AUTH_HASH_ALGORITHM', ['bcrypt', 'argon2id'] as const, 'bcrypt'),
-  bcryptRounds: config.number('AUTH_BCRYPT_ROUNDS', 10),
+  bcryptRounds: integerBetween('AUTH_BCRYPT_ROUNDS', 10, 4, 31),
 } as const
 
 // ===== Rate Limiting =====
 
 const rateLimitSchema = {
-  maxAttempts: config.number('AUTH_RATE_LIMIT_MAX_ATTEMPTS', 5),
-  decaySeconds: config.number('AUTH_RATE_LIMIT_DECAY_SECONDS', 60),
+  maxAttempts: integerBetween('AUTH_RATE_LIMIT_MAX_ATTEMPTS', 5, 1),
+  decaySeconds: integerBetween('AUTH_RATE_LIMIT_DECAY_SECONDS', 60, 1),
+  // Contas criadas por hora a partir do mesmo IP. 0 = ninguém se cadastra.
+  registrationsPerHour: integerBetween('AUTH_REGISTRATIONS_PER_HOUR', 20, 0),
 } as const
 
 // ===== Token Guard =====
 
 const tokenSchema = {
-  ttl: config.number('AUTH_TOKEN_TTL', 86400),
+  /** Em segundos; 0 = não vence. */
+  ttl: integerBetween('AUTH_TOKEN_TTL', 86400, 0),
+} as const
+
+// ===== Sessões e tokens abertos =====
+
+const sessionsSchema = {
+  /** Por usuário; ao passar, o mais antigo dele deixa de valer. 0 = sem teto. */
+  maxPerUser: integerBetween('AUTH_MAX_SESSIONS_PER_USER', 20, 0),
+  /** De quantos em quantos segundos o login das conexões Live abertas é conferido de novo. */
+  liveCheckSeconds: integerBetween('AUTH_LIVE_CHECK_SECONDS', 60, 1),
 } as const
 
 export const authConfig = defineNestedConfig({
@@ -42,6 +53,7 @@ export const authConfig = defineNestedConfig({
   passwords: passwordsSchema,
   rateLimit: rateLimitSchema,
   token: tokenSchema,
+  sessions: sessionsSchema,
 })
 
 export type AuthConfig = typeof authConfig

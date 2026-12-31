@@ -4,8 +4,19 @@
  */
 
 import type { CLICommand } from '../command-registry'
-import { serverConfig, clientConfig } from '@config'
+import { buildConfig, serverConfig, clientConfig } from '@config'
 import { buildLogger } from '@core/utils/build-logger'
+import { isProduction } from '@core/utils/helpers'
+import { securityCheckEnabled, startSecurityCheck } from '../security-notice'
+
+/** Variáveis do processo de dev: as portas digitadas valem mais que as do `.env`. */
+export function devEnv(options: Record<string, unknown>): Record<string, string> {
+  return {
+    PORT: String(options.port),
+    VITE_PORT: String(options['frontend-port']),
+    FLUXSTACK_MODE: options['backend-only'] === true ? 'backend-only' : 'full-stack',
+  }
+}
 
 export const devCommand: CLICommand = {
   name: 'dev',
@@ -16,7 +27,7 @@ export const devCommand: CLICommand = {
     'flux dev                    # Start full-stack development',
     'flux dev --port 4000        # Start on custom port',
     'flux dev --frontend-only    # Start only frontend (Vite)',
-    'flux dev --backend-only     # Start only backend (Elysia)'
+    'flux dev --backend-only     # Start only backend (Elysia)',
   ],
   options: [
     {
@@ -24,31 +35,31 @@ export const devCommand: CLICommand = {
       short: 'p',
       description: 'Port for backend server',
       type: 'number',
-      default: serverConfig.server.port
+      default: serverConfig.server.port,
     },
     {
       name: 'frontend-port',
       description: 'Port for frontend server',
       type: 'number',
-      default: clientConfig.vite.port
+      default: clientConfig.vite.port,
     },
     {
       name: 'frontend-only',
       short: 'f',
       description: 'Start only the frontend (Vite dev server)',
       type: 'boolean',
-      default: false
+      default: false,
     },
     {
       name: 'backend-only',
       short: 'b',
       description: 'Start only the backend (Elysia server)',
       type: 'boolean',
-      default: false
-    }
+      default: false,
+    },
   ],
-  handler: async (args, options, context) => {
-    const { spawn } = await import("child_process")
+  handler: async (_args, options, _context) => {
+    const { spawn } = await import('child_process')
 
     const frontendOnly = options['frontend-only'] === true
     const backendOnly = options['backend-only'] === true
@@ -62,23 +73,19 @@ export const devCommand: CLICommand = {
     const mode = frontendOnly ? 'Frontend only' : backendOnly ? 'Backend only' : 'Full-stack'
 
     // Frontend-only: roda direto do core (não passa pelo app/server/index.ts)
-    const entryPoint = frontendOnly
-      ? 'core/client/standalone-entry.ts'
-      : 'app/server/index.ts'
-
-    const fluxstackMode = backendOnly ? 'backend-only' : 'full-stack'
+    const entryPoint = frontendOnly ? 'core/client/standalone-entry.ts' : 'app/server/index.ts'
 
     buildLogger.info(`⚡ Starting ${mode} development server...`)
 
-    const devProcess = spawn("bun", ["--watch", entryPoint], {
-      stdio: "inherit",
+    const devProcess = spawn('bun', ['--watch', entryPoint], {
+      stdio: 'inherit',
       cwd: process.cwd(),
-      env: {
-        ...process.env,
-        FRONTEND_PORT: String(options['frontend-port']),
-        BACKEND_PORT: String(options.port),
-        FLUXSTACK_MODE: fluxstackMode
-      }
+      env: { ...process.env, ...devEnv(options) },
+    })
+
+    const enabled = !isProduction() && securityCheckEnabled(buildConfig.build.securityCheck)
+    void startSecurityCheck({ enabled }).ready.then((notice) => {
+      if (notice) buildLogger.warn(notice)
     })
 
     process.on('SIGINT', () => {
@@ -98,5 +105,5 @@ export const devCommand: CLICommand = {
     return new Promise((resolve) => {
       devProcess.on('exit', resolve)
     })
-  }
+  },
 }

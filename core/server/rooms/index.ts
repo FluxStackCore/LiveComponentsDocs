@@ -1,4 +1,4 @@
-// 🔥 FluxStack Room System - Exports
+// FluxStack Room System - Exports
 
 export { Room, RoomSystem, createRoomSystem } from './RoomSystem'
 export type {
@@ -6,7 +6,7 @@ export type {
   EventHandler,
   Unsubscribe,
   Subscription,
-  RoomSystemOptions
+  RoomSystemOptions,
 } from './RoomSystem'
 
 export { RoomBroadcaster, createRoomBroadcaster } from './RoomBroadcaster'

@@ -30,7 +30,7 @@ export interface ErrorHandlingOptions {
 
 export interface FluxStackError extends Error {
   statusCode?: number
-  code?: string
+  code?: string | undefined
   details?: unknown
 }
 
@@ -40,7 +40,7 @@ export interface FluxStackError extends Error {
 export function errorHandlingMiddleware(options: ErrorHandlingOptions = {}) {
   const { logger, includeStack = false, customErrorHandler } = options
 
-  return (error: FluxStackError, req: Request, res: Response, next: NextFunction) => {
+  return (error: FluxStackError, req: Request, res: Response, _next: NextFunction) => {
     // Log the error
     if (logger) {
       logger.error('Request error', {
@@ -48,7 +48,7 @@ export function errorHandlingMiddleware(options: ErrorHandlingOptions = {}) {
         stack: error.stack,
         url: req.url,
         method: req.method,
-        statusCode: error.statusCode || 500
+        statusCode: error.statusCode || 500,
       })
     }
 
@@ -69,7 +69,7 @@ export function errorHandlingMiddleware(options: ErrorHandlingOptions = {}) {
     const errorBody: Record<string, unknown> = {
       message: error.message || 'Internal Server Error',
       code: error.code || 'INTERNAL_ERROR',
-      statusCode
+      statusCode,
     }
 
     // Include stack trace in development
@@ -94,12 +94,12 @@ export function errorHandlingMiddleware(options: ErrorHandlingOptions = {}) {
 export function notFoundMiddleware(options: { logger?: Logger } = {}) {
   const { logger } = options
 
-  return (req: Request, res: Response, next: NextFunction) => {
+  return (req: Request, res: Response, _next: NextFunction) => {
     if (logger) {
       logger.warn('Route not found', {
         url: req.url,
         method: req.method,
-        ip: req.ip
+        ip: req.ip,
       })
     }
 
@@ -109,8 +109,8 @@ export function notFoundMiddleware(options: { logger?: Logger } = {}) {
         code: 'NOT_FOUND',
         statusCode: 404,
         path: req.url,
-        method: req.method
-      }
+        method: req.method,
+      },
     })
   }
 }
@@ -119,10 +119,10 @@ export function notFoundMiddleware(options: { logger?: Logger } = {}) {
  * Create a FluxStack error
  */
 export function createError(
-  message: string, 
-  statusCode: number = 500, 
-  code?: string, 
-  details?: unknown
+  message: string,
+  statusCode: number = 500,
+  code?: string,
+  details?: unknown,
 ): FluxStackError {
   const error = new Error(message) as FluxStackError
   error.statusCode = statusCode
@@ -134,7 +134,7 @@ export function createError(
 /**
  * Async error wrapper
  */
-export function asyncHandler(fn: Function) {
+export function asyncHandler(fn: (req: Request, res: Response, next: NextFunction) => unknown) {
   return (req: Request, res: Response, next: NextFunction) => {
     Promise.resolve(fn(req, res, next)).catch(next)
   }

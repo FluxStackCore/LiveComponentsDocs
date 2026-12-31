@@ -10,7 +10,6 @@
 
 import chalk from 'chalk'
 import { LOG } from './index'
-import { FLUXSTACK_VERSION } from '../version'
 
 export interface StartupInfo {
   port: number
@@ -18,7 +17,7 @@ export interface StartupInfo {
   apiPrefix?: string
   environment: string
   pluginCount?: number
-  vitePort?: number
+  vitePort?: number | undefined
   viteEmbedded?: boolean // true when Vite runs programmatically with backend
   swaggerPath?: string
   liveComponents?: string[]
@@ -39,16 +38,7 @@ export interface StartupInfo {
  * Display clean startup banner
  */
 export function displayStartupBanner(info: StartupInfo): void {
-  const {
-    port,
-    host = 'localhost',
-    apiPrefix = '/api',
-    environment,
-    pluginCount = 0,
-    vitePort,
-    viteEmbedded = false,
-    liveComponents = [],
-  } = info
+  const { port, host = 'localhost', environment, viteEmbedded = false, liveComponents = [] } = info
 
   // Build server URL
   const displayHost = host === '0.0.0.0' ? 'localhost' : host
@@ -73,9 +63,7 @@ export function displayStartupBanner(info: StartupInfo): void {
   // info.plugins (read from the PluginRegistry); fall back to the
   // legacy global convention if the caller didn't pass anything.
   const plugins =
-    info.plugins ??
-    (((globalThis as Record<string, unknown>).__fluxstackPlugins ||
-      []) as Array<{ name: string }>)
+    info.plugins ?? (((globalThis as Record<string, unknown>).__fluxstackPlugins || []) as Array<{ name: string }>)
   if (plugins.length > 0) {
     const pluginList = plugins.map((p) => p.name).join(', ')
     console.log(chalk.gray(`  Plugins (${plugins.length}): `) + chalk.magenta(pluginList))

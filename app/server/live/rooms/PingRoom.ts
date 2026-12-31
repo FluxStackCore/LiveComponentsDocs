@@ -13,22 +13,30 @@ interface PingState {
 }
 
 interface PingEvents {
-  'ping': { from: string; timestamp: number; seq: number }
-  'pong': { from: string; timestamp: number; seq: number; serverTime: number }
+  ping: { from: string; timestamp: number; seq: number }
+  'presence:changed': { onlineCount: number }
+  pong: { from: string; timestamp: number; seq: number; serverTime: number }
 }
 
-export class PingRoom extends LiveRoom<PingState, {}, PingEvents> {
+export class PingRoom extends LiveRoom<PingState, Record<string, never>, PingEvents> {
   static roomName = 'ping'
+  // Só o servidor emite: sem isto, um membro da sala pode forjar estes eventos pelo navegador.
+  static $options = { clientEvents: [] }
   static defaultState: PingState = { onlineCount: 0, totalPings: 0, lastPingBy: null }
   static defaultMeta = {}
   // codec defaults to 'msgpack' — binary wire format
 
   onJoin(_ctx: RoomJoinContext) {
-    this.setState({ onlineCount: this.state.onlineCount + 1 })
+    this.setOnline(this.state.onlineCount + 1)
   }
 
   onLeave(_ctx: RoomLeaveContext) {
-    this.setState({ onlineCount: Math.max(0, this.state.onlineCount - 1) })
+    this.setOnline(Math.max(0, this.state.onlineCount - 1))
+  }
+
+  private setOnline(onlineCount: number) {
+    this.setState({ onlineCount })
+    this.emit('presence:changed', { onlineCount })
   }
 
   ping(username: string, seq: number) {

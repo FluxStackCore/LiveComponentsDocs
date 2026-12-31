@@ -2,9 +2,9 @@
  * FluxStack Main Configuration
  * Composes all modular system configs into a single unified configuration
  *
- * ✨ 100% modular and type-safe using defineConfig
- * ✨ No composer needed - direct config composition
- * ✨ All configs use defineConfig for automatic validation and inference
+ * 100% modular and type-safe using defineConfig
+ * No composer needed - direct config composition
+ * All configs use defineConfig for automatic validation and inference
  */
 
 import { appConfig } from './app.config'
@@ -14,7 +14,6 @@ import { buildConfig } from './build.config'
 import { loggerConfig } from './logger.config'
 import { pluginsConfig } from './plugins.config'
 import { monitoringConfig } from './monitoring.config'
-import { appRuntimeConfig } from './runtime.config'
 import { systemConfig } from './system.config'
 import { databaseConfig } from './database.config'
 import { servicesConfig } from './services.config'
@@ -26,8 +25,8 @@ const serverWithCors = {
     methods: serverConfig.cors.methods,
     headers: serverConfig.cors.headers,
     credentials: serverConfig.cors.credentials,
-    maxAge: serverConfig.cors.maxAge
-  }
+    maxAge: serverConfig.cors.maxAge,
+  },
 }
 
 const client = {
@@ -35,30 +34,23 @@ const client = {
   host: clientConfig.vite.host,
   build: {
     ...clientConfig.build,
-    sourceMaps: true
-  }
-}
-
-const monitoring = {
-  ...monitoringConfig.monitoring,
-  metrics: monitoringConfig.metrics,
-  profiling: monitoringConfig.profiling
+    sourceMaps: true,
+  },
 }
 
 const environments = {
   development: {
     logging: { level: 'debug', format: 'pretty' },
-    build: { optimization: { ...buildConfig.optimization, minify: false } }
+    build: { optimization: { ...buildConfig.optimization, minify: false } },
   },
   production: {
     logging: { level: 'warn', format: 'json' },
-    monitoring: { enabled: true }
   },
   test: {
     logging: { level: 'error', format: 'pretty' },
     server: { port: 0 },
-    client: { port: 0 }
-  }
+    client: { port: 0 },
+  },
 }
 
 /**
@@ -74,8 +66,8 @@ export const fluxStackConfig = {
     ...buildConfig.build,
     optimization: {
       ...buildConfig.optimization,
-      minify: true
-    }
+      minify: true,
+    },
   },
 
   // CORS (from server)
@@ -90,16 +82,15 @@ export const fluxStackConfig = {
   // Logging, plugins, monitoring
   logging: loggerConfig,
   plugins: pluginsConfig,
-  monitoring,
+  monitoring: monitoringConfig,
 
-  // Runtime & system
-  runtime: appRuntimeConfig.values,
+  // System
   system: systemConfig,
   database: databaseConfig,
   services: servicesConfig,
 
   // Environment defaults (backward compatibility)
-  environments
+  environments,
 } as const
 
 /**

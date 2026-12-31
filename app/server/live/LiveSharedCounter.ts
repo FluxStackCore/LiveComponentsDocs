@@ -12,39 +12,48 @@ import type { SharedCounterDemo as _Client } from '@client/src/live/SharedCounte
 export class LiveSharedCounter extends LiveComponent<typeof LiveSharedCounter.defaultState> {
   static componentName = 'LiveSharedCounter'
   static publicActions = ['increment', 'decrement', 'reset'] as const
+  // O cliente só muda o estado pelas actions.
+  static updatableFields = []
+  // O nome é escolhido na página, ao montar
+  static mountFields = ['username']
   static defaultState = {
     username: '',
     count: 0,
     lastUpdatedBy: null as string | null,
-    onlineCount: 0
+    onlineCount: 0,
   }
 
   private counterUnsub: (() => void) | null = null
+  private presenceUnsub: (() => void) | null = null
 
   constructor(
     initialState: Partial<typeof LiveSharedCounter.defaultState> = {},
     ws: FluxStackWebSocket,
-    options?: { room?: string; userId?: string }
+    options?: { room?: string; userId?: string },
   ) {
     super(initialState, ws, options)
 
     // Join the shared counter room
     const room = this.$room(CounterRoom, 'global')
-    room.join()
+    room.join().catch((err: unknown) => console.error('[LiveSharedCounter] falha ao entrar na sala:', err))
 
     // Load current state from room (new joiners see the current value)
     this.setState({
       count: room.state.count,
       lastUpdatedBy: room.state.lastUpdatedBy,
-      onlineCount: room.state.onlineCount
+      onlineCount: room.state.onlineCount,
     })
 
     // Listen for updates from other users
     this.counterUnsub = room.on('counter:updated', (data) => {
       this.setState({
         count: data.count,
-        lastUpdatedBy: data.updatedBy
+        lastUpdatedBy: data.updatedBy,
       })
+    })
+
+    this.presenceUnsub = room.on('presence:changed', (data) => {
+      this.setState({ onlineCount: data.onlineCount })
     })
   }
 
@@ -68,6 +77,7 @@ export class LiveSharedCounter extends LiveComponent<typeof LiveSharedCounter.de
 
   destroy() {
     this.counterUnsub?.()
+    this.presenceUnsub?.()
     super.destroy()
   }
 }

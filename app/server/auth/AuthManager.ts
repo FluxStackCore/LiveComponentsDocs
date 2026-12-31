@@ -21,17 +21,11 @@
  * ```
  */
 
-import type {
-  Guard,
-  UserProvider,
-  GuardConfig,
-  GuardFactory,
-  RequestContext,
-} from './contracts'
+import type { Guard, UserProvider, GuardConfig, GuardFactory, RequestContext } from './contracts'
 import { SessionGuard } from './guards/SessionGuard'
 import { TokenGuard } from './guards/TokenGuard'
-import { SessionManager } from './sessions/SessionManager'
-import { cacheManager } from '@server/cache'
+import type { SessionManager } from './sessions/SessionManager'
+import { cacheManager, type CacheDriver } from '@server/cache'
 
 export interface AuthManagerConfig {
   defaults: {
@@ -56,10 +50,13 @@ export class AuthManager {
   private providerInstances = new Map<string, UserProvider>()
   private customProviderFactories = new Map<string, (config: ProviderConfig) => UserProvider>()
   private sessionManager: SessionManager
+  private tokenCache: CacheDriver | undefined
 
-  constructor(config: AuthManagerConfig, sessionManager: SessionManager) {
+  /** `tokenCache`: onde ficam os tokens; sem ele, no cache padrão. */
+  constructor(config: AuthManagerConfig, sessionManager: SessionManager, tokenCache?: CacheDriver) {
     this.config = config
     this.sessionManager = sessionManager
+    this.tokenCache = tokenCache
   }
 
   /**
@@ -141,6 +138,13 @@ export class AuthManager {
    * Registra uma instância de provider diretamente.
    */
   registerProvider(name: string, provider: UserProvider): void {
+    // Um nome que nenhum guard usa deixaria o app gravando contas no provider anterior, sem aviso.
+    if (!this.config.providers[name]) {
+      const names = Object.keys(this.config.providers).join(', ')
+      throw new Error(
+        `Auth provider '${name}' não existe (há: ${names}). Para trocar o das contas: initAuth({ provider })`,
+      )
+    }
     this.providerInstances.set(name, provider)
   }
 
@@ -172,8 +176,7 @@ export class AuthManager {
     const guardConfig = this.config.guards[name]
     if (!guardConfig) {
       throw new Error(
-        `Auth guard '${name}' not configured. ` +
-        `Available: ${Object.keys(this.config.guards).join(', ')}`
+        `Auth guard '${name}' not configured. ` + `Available: ${Object.keys(this.config.guards).join(', ')}`,
       )
     }
 
@@ -194,14 +197,15 @@ export class AuthManager {
         return new TokenGuard(
           name,
           provider,
-          cacheManager.driver(),
-          guardConfig.tokenTtl as number | undefined
+          this.tokenCache ?? cacheManager.driver(),
+          guardConfig.tokenTtl as number | undefined,
+          guardConfig.maxPerUser as number | undefined,
         )
 
       default:
         throw new Error(
           `Auth guard driver '${guardConfig.driver}' not supported. ` +
-          `Use auth.extend('${guardConfig.driver}', factory) to register it.`
+            `Use auth.extend('${guardConfig.driver}', factory) to register it.`,
         )
     }
   }
@@ -216,8 +220,7 @@ export class AuthManager {
     const providerConfig = this.config.providers[name]
     if (!providerConfig) {
       throw new Error(
-        `Auth provider '${name}' not configured. ` +
-        `Available: ${Object.keys(this.config.providers).join(', ')}`
+        `Auth provider '${name}' not configured. ` + `Available: ${Object.keys(this.config.providers).join(', ')}`,
       )
     }
 
@@ -230,8 +233,8 @@ export class AuthManager {
 
     throw new Error(
       `Auth provider driver '${providerConfig.driver}' not supported. ` +
-      `Use auth.extendProvider('${providerConfig.driver}', factory) to register it, ` +
-      `or use auth.registerProvider('${name}', providerInstance) to register directly.`
+        `Use auth.extendProvider('${providerConfig.driver}', factory) to register it, ` +
+        `or use auth.registerProvider('${name}', providerInstance) to register directly.`,
     )
   }
 }

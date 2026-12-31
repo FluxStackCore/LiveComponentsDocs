@@ -1,3 +1,4 @@
+'use client'
 /**
  * ColorWheel — Interactive color wheel like Adobe Color
  *
@@ -6,8 +7,7 @@
  * - Custom: each dot is independently draggable
  */
 import { useRef, useState, useCallback, useEffect } from 'react'
-
-export type HarmonyMode = 'analogous' | 'complementary' | 'triadic' | 'split-complementary' | 'square' | 'monochromatic' | 'custom'
+import type { HarmonyMode } from './colorHarmony'
 
 interface ColorWheelProps {
   /** Hues for each point: [primary, secondary, tertiary, complement, accent] */
@@ -19,29 +19,6 @@ interface ColorWheelProps {
 }
 
 const POINT_LABELS = ['P', 'S', 'T', 'C', 'A']
-
-/** Get harmony offsets for preset modes */
-function getHarmonyOffsets(mode: HarmonyMode): number[] {
-  switch (mode) {
-    case 'analogous':           return [0, -30, 30, -60, 60]
-    case 'complementary':       return [0, 180]
-    case 'triadic':             return [0, 120, 240]
-    case 'split-complementary': return [0, 150, 210]
-    case 'square':              return [0, 90, 180, 270]
-    case 'monochromatic':       return [0]
-    case 'custom':              return [0, 40, -30, 180, 120] // defaults, but each is independent
-  }
-}
-
-/** Get number of points for each mode */
-export function getPointCount(mode: HarmonyMode): number {
-  return getHarmonyOffsets(mode).length
-}
-
-/** Generate initial hues from base hue and mode */
-export function generateHuesFromMode(baseHue: number, mode: HarmonyMode): number[] {
-  return getHarmonyOffsets(mode).map(o => ((baseHue + o) % 360 + 360) % 360)
-}
 
 function hueToXY(hue: number, radius: number, cx: number, cy: number) {
   const rad = ((hue - 90) * Math.PI) / 180
@@ -63,13 +40,18 @@ export function ColorWheel({ hues, mode, size = 220, onChange }: ColorWheelProps
   const dotR = outerR - 12
 
   const isCustom = mode === 'custom'
+  // hues sempre traz os 5 pontos; o 0 só cobre o índice inexistente para o tipo
+  const baseHue = hues[0] ?? 0
 
-  const getMouseHue = useCallback((e: MouseEvent | React.MouseEvent) => {
-    const svg = svgRef.current
-    if (!svg) return 0
-    const rect = svg.getBoundingClientRect()
-    return xyToHue(e.clientX - rect.left, e.clientY - rect.top, cx, cy)
-  }, [cx, cy])
+  const getMouseHue = useCallback(
+    (e: MouseEvent | React.MouseEvent) => {
+      const svg = svgRef.current
+      if (!svg) return 0
+      const rect = svg.getBoundingClientRect()
+      return xyToHue(e.clientX - rect.left, e.clientY - rect.top, cx, cy)
+    },
+    [cx, cy],
+  )
 
   // Mouse down on a specific point
   const handlePointDown = useCallback((e: React.MouseEvent, index: number) => {
@@ -80,15 +62,18 @@ export function ColorWheel({ hues, mode, size = 220, onChange }: ColorWheelProps
 
   // Mouse down on wheel background — moves the base (index 0)
   // Click on wheel background = rotate ALL points together (preserving relative positions)
-  const handleWheelDown = useCallback((e: React.MouseEvent) => {
-    e.preventDefault()
-    setDragging(-1) // -1 = rotate all
-    const hue = getMouseHue(e)
-    const delta = hue - hues[0]
-    for (let i = 0; i < hues.length; i++) {
-      onChange(i, ((hues[i] + delta) % 360 + 360) % 360)
-    }
-  }, [getMouseHue, hues, onChange])
+  const handleWheelDown = useCallback(
+    (e: React.MouseEvent) => {
+      e.preventDefault()
+      setDragging(-1) // -1 = rotate all
+      const hue = getMouseHue(e)
+      const delta = hue - baseHue
+      hues.forEach((h, i) => {
+        onChange(i, (((h + delta) % 360) + 360) % 360)
+      })
+    },
+    [getMouseHue, hues, baseHue, onChange],
+  )
 
   useEffect(() => {
     if (dragging === null) return
@@ -97,19 +82,19 @@ export function ColorWheel({ hues, mode, size = 220, onChange }: ColorWheelProps
       const hue = getMouseHue(e)
       if (dragging === -1) {
         // Rotate all points together (background drag)
-        const delta = hue - hues[0]
-        for (let i = 0; i < hues.length; i++) {
-          onChange(i, ((hues[i] + delta) % 360 + 360) % 360)
-        }
+        const delta = hue - baseHue
+        hues.forEach((h, i) => {
+          onChange(i, (((h + delta) % 360) + 360) % 360)
+        })
       } else if (isCustom) {
         // Custom mode: move only the dragged point
         onChange(dragging, hue)
       } else {
         // Preset mode: move all points relative to base
-        const delta = hue - hues[0]
-        for (let i = 0; i < hues.length; i++) {
-          onChange(i, ((hues[i] + delta) % 360 + 360) % 360)
-        }
+        const delta = hue - baseHue
+        hues.forEach((h, i) => {
+          onChange(i, (((h + delta) % 360) + 360) % 360)
+        })
       }
     }
     const handleUp = () => setDragging(null)
@@ -120,7 +105,7 @@ export function ColorWheel({ hues, mode, size = 220, onChange }: ColorWheelProps
       window.removeEventListener('mousemove', handleMove)
       window.removeEventListener('mouseup', handleUp)
     }
-  }, [dragging, getMouseHue, hues, isCustom, onChange])
+  }, [dragging, getMouseHue, hues, baseHue, isCustom, onChange])
 
   return (
     <svg
@@ -151,10 +136,12 @@ export function ColorWheel({ hues, mode, size = 220, onChange }: ColorWheelProps
       {/* Connection lines */}
       {hues.length > 1 && (
         <polygon
-          points={hues.map(h => {
-            const p = hueToXY(h, dotR * 0.55, cx, cy)
-            return `${p.x},${p.y}`
-          }).join(' ')}
+          points={hues
+            .map((h) => {
+              const p = hueToXY(h, dotR * 0.55, cx, cy)
+              return `${p.x},${p.y}`
+            })
+            .join(' ')}
           fill={`oklch(65% 0.15 ${hues[0]} / 0.08)`}
           stroke="rgba(255,255,255,0.12)"
           strokeWidth="1"
@@ -162,9 +149,17 @@ export function ColorWheel({ hues, mode, size = 220, onChange }: ColorWheelProps
       )}
 
       {/* Center color preview */}
-      <circle cx={cx} cy={cy} r={innerR * 0.35} fill={`oklch(65% 0.25 ${hues[0]})`} opacity="0.8" />
-      <text x={cx} y={cy - 6} textAnchor="middle" dominantBaseline="central" fill="white" fontSize="11" fontWeight="700">
-        {Math.round(hues[0])}°
+      <circle cx={cx} cy={cy} r={innerR * 0.35} fill={`oklch(65% 0.25 ${baseHue})`} opacity="0.8" />
+      <text
+        x={cx}
+        y={cy - 6}
+        textAnchor="middle"
+        dominantBaseline="central"
+        fill="white"
+        fontSize="11"
+        fontWeight="700"
+      >
+        {Math.round(baseHue)}°
       </text>
       <text x={cx} y={cy + 8} textAnchor="middle" dominantBaseline="central" fill="rgba(255,255,255,0.5)" fontSize="8">
         {isCustom ? 'CUSTOM' : mode.toUpperCase()}
@@ -183,8 +178,24 @@ export function ColorWheel({ hues, mode, size = 220, onChange }: ColorWheelProps
             style={{ cursor: isDraggable ? 'grab' : 'default' }}
           >
             <circle cx={pos.x} cy={pos.y} r={r + 3} fill={`oklch(65% 0.25 ${hue} / 0.3)`} />
-            <circle cx={pos.x} cy={pos.y} r={r} fill={`oklch(65% 0.25 ${hue})`} stroke="white" strokeWidth={isBase ? 2.5 : 1.5} />
-            <text x={pos.x} y={pos.y} textAnchor="middle" dominantBaseline="central" fill="white" fontSize="7" fontWeight="600" pointerEvents="none">
+            <circle
+              cx={pos.x}
+              cy={pos.y}
+              r={r}
+              fill={`oklch(65% 0.25 ${hue})`}
+              stroke="white"
+              strokeWidth={isBase ? 2.5 : 1.5}
+            />
+            <text
+              x={pos.x}
+              y={pos.y}
+              textAnchor="middle"
+              dominantBaseline="central"
+              fill="white"
+              fontSize="7"
+              fontWeight="600"
+              pointerEvents="none"
+            >
               {POINT_LABELS[i] || ''}
             </text>
           </g>

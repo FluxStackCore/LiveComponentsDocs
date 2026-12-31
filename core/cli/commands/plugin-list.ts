@@ -1,16 +1,16 @@
 /**
  * FluxStack CLI - Plugin List Command
- * List all plugins (installed, whitelisted, discovered)
+ * List all plugins (installed, whitelisted, project)
  */
 
 import { Command } from 'commander'
-import { readFileSync, existsSync } from 'fs'
+import { readFileSync, existsSync, readdirSync } from 'fs'
 import { join } from 'path'
 import { buildLogger } from '@core/utils/build-logger'
 
 export function createPluginListCommand(): Command {
   const command = new Command('plugin:list')
-    .description('List all plugins (installed, whitelisted, and discovered)')
+    .description('List all plugins (installed, whitelisted, and from plugins/)')
     .option('--installed', 'Show only installed NPM plugins')
     .option('--whitelisted', 'Show only whitelisted plugins')
     .option('--json', 'Output as JSON')
@@ -19,18 +19,13 @@ export function createPluginListCommand(): Command {
         const info = getPluginInfo()
 
         if (options.json) {
-          buildLogger.info(JSON.stringify(info, null, 2))
+          // Direto no stdout: o prefixo do logger deixaria o JSON inválido
+          process.stdout.write(`${JSON.stringify(info, null, 2)}\n`)
           return
         }
 
         buildLogger.info('')
         buildLogger.info('🔌 FluxStack Plugin Status')
-        buildLogger.info('')
-
-        // Configuration
-        buildLogger.info('⚙️  Configuration:')
-        buildLogger.info(`   NPM Plugin Discovery: ${info.config.npmDiscoveryEnabled ? 'enabled' : 'disabled'}`)
-        buildLogger.info(`   Project Plugin Discovery: ${info.config.projectDiscoveryEnabled ? 'enabled' : 'disabled'}`)
         buildLogger.info('')
 
         // Whitelisted plugins
@@ -39,7 +34,7 @@ export function createPluginListCommand(): Command {
           if (info.whitelisted.length === 0) {
             buildLogger.info('   (none)')
           } else {
-            info.whitelisted.forEach(plugin => {
+            info.whitelisted.forEach((plugin) => {
               const isInstalled = info.installed.includes(plugin)
               const status = isInstalled ? '✓ installed' : '⚠ not installed'
               buildLogger.info(`   • ${plugin} ${status}`)
@@ -54,16 +49,8 @@ export function createPluginListCommand(): Command {
           if (info.installed.length === 0) {
             buildLogger.info('   (none)')
           } else {
-            info.installed.forEach(plugin => {
-              const isWhitelisted = info.whitelisted.includes(plugin)
-              let status = ''
-              if (!info.config.npmDiscoveryEnabled) {
-                status = '✗ discovery disabled'
-              } else if (!isWhitelisted) {
-                status = '✗ not whitelisted (blocked)'
-              } else {
-                status = '✓ whitelisted (loaded)'
-              }
+            info.installed.forEach((plugin) => {
+              const status = info.whitelisted.includes(plugin) ? '✓ whitelisted' : '✗ not whitelisted'
               buildLogger.info(`   • ${plugin} ${status}`)
             })
           }
@@ -75,11 +62,8 @@ export function createPluginListCommand(): Command {
         if (info.projectPlugins.length === 0) {
           buildLogger.info('   (none found)')
         } else {
-          info.projectPlugins.forEach(plugin => {
-            const status = info.config.projectDiscoveryEnabled
-              ? '✓ auto-discovered'
-              : '✗ discovery disabled'
-            buildLogger.info(`   • ${plugin} ${status}`)
+          info.projectPlugins.forEach((plugin) => {
+            buildLogger.info(`   • ${plugin}`)
           })
         }
         buildLogger.info('')
@@ -90,25 +74,14 @@ export function createPluginListCommand(): Command {
         buildLogger.info(`   Total NPM plugins whitelisted: ${info.whitelisted.length}`)
         buildLogger.info(`   Total project plugins: ${info.projectPlugins.length}`)
 
-        const blockedCount = info.installed.filter(p => !info.whitelisted.includes(p)).length
-        if (blockedCount > 0) {
-          buildLogger.warn(`   ⚠️  ${blockedCount} installed plugin(s) blocked (not whitelisted)`)
-        }
         buildLogger.info('')
 
         // Help
-        if (info.installed.length > 0 && !info.config.npmDiscoveryEnabled) {
-          buildLogger.warn('💡 Tip: Enable NPM plugin discovery with:')
-          buildLogger.info('   echo "PLUGINS_DISCOVER_NPM=true" >> .env')
-          buildLogger.info('')
+        buildLogger.info('💡 A plugin only runs after you import it and call .use() in app/server/index.ts.')
+        if (info.installed.some((plugin) => !info.whitelisted.includes(plugin))) {
+          buildLogger.info('   If the boot fails with PLUGIN_NOT_WHITELISTED: bun run cli plugin:add <plugin-name>')
         }
-
-        if (blockedCount > 0 && info.config.npmDiscoveryEnabled) {
-          buildLogger.warn('💡 Tip: Add blocked plugins to whitelist with:')
-          buildLogger.info('   bun run fluxstack plugin:add <plugin-name>')
-          buildLogger.info('')
-        }
-
+        buildLogger.info('')
       } catch (error) {
         buildLogger.error('')
         buildLogger.error('❌ Failed to list plugins:')
@@ -121,10 +94,6 @@ export function createPluginListCommand(): Command {
 }
 
 interface PluginInfo {
-  config: {
-    npmDiscoveryEnabled: boolean
-    projectDiscoveryEnabled: boolean
-  }
   whitelisted: string[]
   installed: string[]
   projectPlugins: string[]
@@ -135,10 +104,6 @@ interface PluginInfo {
  */
 function getPluginInfo(): PluginInfo {
   const info: PluginInfo = {
-    config: {
-      npmDiscoveryEnabled: false,
-      projectDiscoveryEnabled: true,
-    },
     whitelisted: [],
     installed: [],
     projectPlugins: [],
@@ -149,25 +114,13 @@ function getPluginInfo(): PluginInfo {
   if (existsSync(envPath)) {
     const envContent = readFileSync(envPath, 'utf-8')
 
-    // Check NPM discovery enabled
-    const npmDiscoveryMatch = envContent.match(/^PLUGINS_DISCOVER_NPM=(.*)$/m)
-    if (npmDiscoveryMatch) {
-      info.config.npmDiscoveryEnabled = npmDiscoveryMatch[1].toLowerCase() === 'true'
-    }
-
-    // Check project discovery enabled
-    const projectDiscoveryMatch = envContent.match(/^PLUGINS_DISCOVER_PROJECT=(.*)$/m)
-    if (projectDiscoveryMatch) {
-      info.config.projectDiscoveryEnabled = projectDiscoveryMatch[1].toLowerCase() === 'true'
-    }
-
     // Get whitelisted plugins
     const whitelistMatch = envContent.match(/^PLUGINS_ALLOWED=(.*)$/m)
     if (whitelistMatch) {
-      info.whitelisted = whitelistMatch[1]
+      info.whitelisted = (whitelistMatch[1] ?? '')
         .split(',')
-        .map(p => p.trim())
-        .filter(p => p.length > 0)
+        .map((p) => p.trim())
+        .filter((p) => p.length > 0)
     }
   }
 
@@ -181,28 +134,22 @@ function getPluginInfo(): PluginInfo {
     }
 
     // Find FluxStack plugins
-    const pluginPatterns = [
-      /^fluxstack-plugin-/,
-      /^fplugin-/,
-      /^@fluxstack\/plugin-/,
-      /^@fplugin\//,
-    ]
+    const pluginPatterns = [/^fluxstack-plugin-/, /^fplugin-/, /^@fluxstack\/plugin-/, /^@fplugin\//]
 
-    info.installed = Object.keys(allDeps).filter(name =>
-      pluginPatterns.some(pattern => pattern.test(name))
+    // O plugin-kit é a biblioteca para escrever plugins, não um plugin.
+    info.installed = Object.keys(allDeps).filter(
+      (name) => name !== '@fluxstack/plugin-kit' && pluginPatterns.some((pattern) => pattern.test(name)),
     )
   }
 
   // Scan plugins/ directory for project plugins
   const pluginsDir = join(process.cwd(), 'plugins')
   if (existsSync(pluginsDir)) {
-    const fs = require('fs')
     try {
-      const entries = fs.readdirSync(pluginsDir, { withFileTypes: true })
-      info.projectPlugins = entries
-        .filter((entry: { isDirectory(): boolean; name: string }) => entry.isDirectory())
-        .map((entry: { isDirectory(): boolean; name: string }) => entry.name)
-    } catch (error) {
+      info.projectPlugins = readdirSync(pluginsDir, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => entry.name)
+    } catch {
       // Ignore errors reading directory
     }
   }

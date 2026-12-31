@@ -3,7 +3,7 @@
  * Declarative plugin management configuration
  */
 
-import { defineConfig, config } from '@fluxstack/config'
+import { defineConfig, config } from '../../core/config/define'
 import { FLUXSTACK_VERSION } from '@core/utils/version'
 
 const defaultPluginConfigs = {
@@ -11,44 +11,37 @@ const defaultPluginConfigs = {
     title: 'FluxStack API',
     version: FLUXSTACK_VERSION,
     description: 'API documentation for FluxStack application',
-    path: '/swagger'
+    path: '/swagger',
   },
   staticFiles: {
     publicDir: 'public',
-    uploadsDir: 'uploads'
-  }
+    uploadsDir: 'uploads',
+  },
 }
 
 export const pluginsConfig = defineConfig({
-  enabled: config.array(
-    'FLUXSTACK_PLUGINS_ENABLED',
-    ['logger', 'swagger', 'vite', 'cors', 'static-files']
-  ),
+  enabled: config.array('FLUXSTACK_PLUGINS_ENABLED', ['logger', 'swagger', 'vite', 'cors', 'static-files']),
 
   disabled: config.array('FLUXSTACK_PLUGINS_DISABLED', []),
 
-  autoDiscover: config.boolean('PLUGINS_AUTO_DISCOVER', true),
-
-  pluginsDir: config.string('PLUGINS_DIR', 'plugins'),
-
-  discoverNpmPlugins: config.boolean('PLUGINS_DISCOVER_NPM', false),
-  discoverProjectPlugins: config.boolean('PLUGINS_DISCOVER_PROJECT', true),
-
   allowedPlugins: config.array('PLUGINS_ALLOWED', []),
+
+  // Enforça a whitelist de plugins npm no registro (.use()).
+  // Secure-by-default: um plugin npm (escopo @.../ ou fluxstack-plugin-*) precisa
+  // estar em PLUGINS_ALLOWED. false = confia em todo plugin .use()-d (monorepo interno).
+  enforceNpmWhitelist: config.boolean('PLUGINS_ENFORCE_NPM_WHITELIST', true),
   config: {
     type: 'object' as const,
-    default: defaultPluginConfigs
+    default: defaultPluginConfigs,
   },
 
   loggerEnabled: config.boolean('LOGGER_PLUGIN_ENABLED', true),
 
-  swaggerEnabled: config.boolean('SWAGGER_ENABLED', true),
+  // Em produção a lista das rotas só fica pública se for pedido.
+  swaggerEnabled: config.boolean('SWAGGER_ENABLED', process.env.NODE_ENV !== 'production'),
   swaggerTitle: config.string('SWAGGER_TITLE', 'FluxStack API'),
   swaggerVersion: config.string('SWAGGER_VERSION', FLUXSTACK_VERSION),
-  swaggerDescription: config.string(
-    'SWAGGER_DESCRIPTION',
-    'API documentation for FluxStack application'
-  ),
+  swaggerDescription: config.string('SWAGGER_DESCRIPTION', ''),
   swaggerPath: config.string('SWAGGER_PATH', '/swagger'),
 
   swaggerExcludePaths: config.array('SWAGGER_EXCLUDE_PATHS', []),
@@ -73,10 +66,54 @@ export const pluginsConfig = defineConfig({
   staticEnablePublic: config.boolean('STATIC_ENABLE_PUBLIC', true),
 
   viteEnabled: config.boolean('VITE_PLUGIN_ENABLED', true),
-  viteExcludePaths: config.array('VITE_EXCLUDE_PATHS', [
-    '/api',
-    '/swagger'
-  ])
+  viteExcludePaths: config.array('VITE_EXCLUDE_PATHS', ['/api', '/swagger']),
+
+  // SSR (server-side rendering das rotas de página). Off por padrão: ligar
+  // troca o SPA vazio do `/` por HTML pré-renderizado + hydration.
+  // RSC (React Server Components) — modo de renderização PADRÃO do FluxStack.
+  // Server components (0 JS) + client islands (Live Components) servidos pelo
+  // proxy interno. Para usar SPA puro, defina RSC_ENABLED=false no .env.
+  // Requer o rsc() no vite.config (também lê RSC_ENABLED). Ver core/plugins/built-in/rsc.
+  rscEnabled: config.boolean('RSC_ENABLED', true),
+
+  // Live Components: transporte SSE (Server-Sent Events + POST) em paralelo ao
+  // WebSocket. Clientes com VITE_LIVE_TRANSPORT=sse|auto usam. Rotas:
+  // GET /api/live/sse e POST /api/live/sse/send. Ver
+  // https://github.com/FluxStackCore/fluxstack-live/blob/main/specs/07-transports.md
+  liveSseEnabled: config.boolean('LIVE_SSE_ENABLED', true),
+
+  // Live Components: transporte HTTP puro (long-polling + POST) — último recurso
+  // quando nem WebSocket nem SSE passam. Rotas: GET /api/live/http, GET /poll,
+  // POST /send e POST /close. O modo 'auto' do cliente chega nele sozinho.
+  liveHttpEnabled: config.boolean('LIVE_HTTP_ENABLED', true),
+
+  // Quem pode usar as rotas HTTP de sala e de estatísticas (/api/rooms/*, /api/live/stats...):
+  // pedidos com `Authorization: Bearer <LIVE_API_TOKEN>`. Sem token definido, elas funcionam
+  // em desenvolvimento e respondem 403 em produção.
+  liveApiToken: config.string('LIVE_API_TOKEN', ''),
+
+  // Cache de página do SSR/RSC — evita re-renderizar a mesma rota a cada request.
+  // Model Next: o HTML é user-agnostic (token só no cookie) → cacheável em CDN.
+  // O STORAGE é PROGRAMÁVEL pelo dev: implemente `CacheDriver` (qualquer storage
+  // que quiser) e injete via setRscCacheDriver(new SeuDriver()) antes de .use().
+  // Sem driver programado → usa o de cache padrão do app (memory). O framework
+  // é neutro: não conhece Redis/etc. Bypass: query, sessão autenticada, e DEV.
+  // Ligado por padrão em produção. Ver core/plugins/built-in/rsc/{cache,serve}.ts
+  // (requests com Authorization/cookie de sessão nunca usam o cache compartilhado).
+  rscCacheEnabled: config.boolean('RSC_CACHE_ENABLED', true),
+  // Gera as páginas no `bun run build`. Desligue se o build não alcança o banco.
+  rscPrerender: config.boolean('RSC_PRERENDER', true),
+  /** `/sitemap.xml` e `/robots.txt` automáticos. Um arquivo em app/client/public ou uma rota sua tem preferência. */
+  rscSitemap: config.boolean('RSC_SITEMAP', true),
+  rscCacheTtl: config.number('RSC_CACHE_TTL', 60), // segundos (server + s-maxage CDN)
+  rscCacheSwr: config.number('RSC_CACHE_SWR', 60), // stale-while-revalidate (CDN)
+  rscCacheMaxEntryBytes: config.number('RSC_CACHE_MAX_ENTRY_BYTES', 1000000),
+  rscCacheBrowserMaxAge: config.number('RSC_CACHE_BROWSER_MAX_AGE', 0), // 0 = browser revalida via ETag
+
+  // Server Actions ('use server'). Ver https://github.com/FluxStackCore/FluxStack/blob/main/LLMD/resources/server-actions.md
+  rscActionsMaxBodyBytes: config.number('RSC_ACTIONS_MAX_BODY_BYTES', 1_048_576),
+  // Endereço público do site, se o proxy troca o Host e TRUST_PROXY não está ligado.
+  rscActionsAllowedOrigins: config.array('RSC_ACTIONS_ALLOWED_ORIGINS', []),
 })
 
 export type PluginsConfig = typeof pluginsConfig

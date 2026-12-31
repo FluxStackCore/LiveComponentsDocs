@@ -5,7 +5,7 @@
 
 import winston from 'winston'
 import DailyRotateFile from 'winston-daily-rotate-file'
-import { join, dirname } from 'path'
+import { join } from 'path'
 import { existsSync, mkdirSync } from 'fs'
 import chalk from 'chalk'
 import { LOGGER_CONFIG } from './config'
@@ -19,6 +19,7 @@ const moduleLoggers = new Map<string, winston.Logger>()
  */
 function createConsoleFormat() {
   return winston.format.printf(({ timestamp, level, message }) => {
+    if (LOGGER_CONFIG.format === 'json') return String(message)
     const levelSymbol = LOG_SYMBOLS[level as keyof typeof LOG_SYMBOLS] || LOG_SYMBOLS.default
     const levelColor = LEVEL_COLORS[level as keyof typeof LEVEL_COLORS] || LEVEL_COLORS.default
     const timestampFormatted = chalk.gray(`[${timestamp}]`)
@@ -32,7 +33,9 @@ function createConsoleFormat() {
  */
 function createFileFormat() {
   return winston.format.printf(({ timestamp, level, message }) => {
-    // Remove ANSI color codes
+    if (LOGGER_CONFIG.format === 'json') return String(message)
+    // Remove ANSI color codes (o ESC  é intencional)
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: remove códigos ANSI (ESC)
     const cleanMessage = String(message).replace(/\u001b\[.*?m/g, '')
     return `[${timestamp}] [${level.toUpperCase()}]: ${cleanMessage}`
   })
@@ -66,9 +69,9 @@ function createLogger(modulePath: string): winston.Logger {
     new winston.transports.Console({
       format: winston.format.combine(
         winston.format.timestamp({ format: LOGGER_CONFIG.dateFormat }),
-        createConsoleFormat()
-      )
-    })
+        createConsoleFormat(),
+      ),
+    }),
   ]
 
   // Add file transports if enabled
@@ -82,7 +85,7 @@ function createLogger(modulePath: string): winston.Logger {
 
     const commonFileFormat = winston.format.combine(
       winston.format.timestamp({ format: LOGGER_CONFIG.dateFormat }),
-      createFileFormat()
+      createFileFormat(),
     )
 
     // All logs
@@ -93,8 +96,8 @@ function createLogger(modulePath: string): winston.Logger {
         maxSize: LOGGER_CONFIG.maxSize,
         maxFiles: LOGGER_CONFIG.maxFiles,
         level: LOGGER_CONFIG.level,
-        format: commonFileFormat
-      })
+        format: commonFileFormat,
+      }),
     )
 
     // Error logs
@@ -105,8 +108,8 @@ function createLogger(modulePath: string): winston.Logger {
         maxSize: LOGGER_CONFIG.maxSize,
         maxFiles: LOGGER_CONFIG.maxFiles,
         level: 'error',
-        format: commonFileFormat
-      })
+        format: commonFileFormat,
+      }),
     )
 
     // Warning logs
@@ -117,8 +120,8 @@ function createLogger(modulePath: string): winston.Logger {
         maxSize: LOGGER_CONFIG.maxSize,
         maxFiles: LOGGER_CONFIG.maxFiles,
         level: 'warn',
-        format: commonFileFormat
-      })
+        format: commonFileFormat,
+      }),
     )
 
     // Info logs
@@ -129,14 +132,14 @@ function createLogger(modulePath: string): winston.Logger {
         maxSize: LOGGER_CONFIG.maxSize,
         maxFiles: LOGGER_CONFIG.maxFiles,
         level: 'info',
-        format: commonFileFormat
-      })
+        format: commonFileFormat,
+      }),
     )
   }
 
   return winston.createLogger({
     level: LOGGER_CONFIG.level,
-    transports
+    transports,
   })
 }
 

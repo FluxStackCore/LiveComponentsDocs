@@ -4,15 +4,20 @@
  */
 
 import chalk from 'chalk'
-import { getCallerInfo, formatCallerInfo } from './stack-trace'
-import { getColorForModule } from './colors'
-import { getLoggerForModule } from './winston-logger'
+import { currentScope } from '@core/utils/request-scope'
+import { LOGGER_CONFIG } from './config'
+import { formatJsonLine } from './json'
+import { getCallerInfo, formatCallerInfo, clearCallerCache } from './stack-trace'
+import { getColorForModule, clearColorCache } from './colors'
+import { getLoggerForModule, clearLoggerCache } from './winston-logger'
+import { canUseFastRequestLog, isRequestLevelEnabled, writeRequestLine } from './request-writer'
 import {
   formatMessage,
+  indentRecord,
   formatSection,
   formatImportant,
   formatOperationStart,
-  formatOperationSuccess
+  formatOperationSuccess,
 } from './formatter'
 
 // Re-export types and utilities
@@ -22,6 +27,10 @@ export type { CallerInfo } from './stack-trace'
 export { clearColorCache } from './colors'
 export { clearCallerCache } from './stack-trace'
 export { clearLoggerCache } from './winston-logger'
+export { flushRequestLog } from './request-writer'
+
+/** Módulo fixo dos logs de requisição HTTP (não usa detecção por pilha). */
+const REQUEST_LOG_MODULE = 'http'
 
 // Export Logger type - matches the actual logger object shape
 export interface Logger {
@@ -40,6 +49,9 @@ export interface Logger {
 // Re-export banner utilities for custom banners
 export { displayStartupBanner, type StartupInfo } from './startup-banner'
 
+/** O id do pedido no fim da linha: `#3f9a1c20b7de`. */
+const formatId = (id: string | undefined) => (id ? chalk.dim(` #${id}`) : '')
+
 /**
  * Core log function that handles all log levels
  */
@@ -48,19 +60,25 @@ function logMessage(level: 'debug' | 'info' | 'warn' | 'error', message: unknown
   const logger = getLoggerForModule(callerFile)
   const moduleColor = getColorForModule(callerFile)
 
+  const requestId = currentScope()?.id
+  if (LOGGER_CONFIG.format === 'json') {
+    const module = `${callerFile}:${callerLine}`
+    logger.log({ level, message: formatJsonLine(level, formatMessage(message, args), { module, requestId }) })
+    return
+  }
+
   // Format caller context
-  const context = formatCallerInfo(
-    { file: callerFile, line: callerLine, function: callerFunction },
-    (str) => moduleColor(str)
+  const context = formatCallerInfo({ file: callerFile, line: callerLine, function: callerFunction }, (str) =>
+    moduleColor(str),
   )
 
   // Format the message
-  const finalMessage = formatMessage(message, args)
+  const finalMessage = indentRecord(formatMessage(message, args))
 
   // Log with appropriate level
   logger.log({
     level,
-    message: `${context} ${finalMessage}`
+    message: `${context} ${finalMessage}${formatId(requestId)}`,
   })
 }
 
@@ -138,16 +156,30 @@ export function SECTION(sectionName: string, callback: () => void): void {
  * HTTP request logging with colors and formatting
  */
 export function request(method: string, path: string, status?: number, duration?: number, ip?: string): void {
-  const { file: callerFile } = getCallerInfo()
-  const logger = getLoggerForModule(callerFile)
+  // Caminho quente (1 chamada por requisição): logger FIXO 'http'. Antes cada
+  // requisição capturava a pilha inteira (new Error + CallSites) só para
+  // descobrir o arquivo chamador — que é sempre o servidor.
+  const level = status && status >= 500 ? 'error' : status && status >= 400 ? 'warn' : 'info'
+  const fast = canUseFastRequestLog()
+  if (fast ? !isRequestLevelEnabled(level) : !getLoggerForModule(REQUEST_LOG_MODULE).isLevelEnabled(level)) return
+
+  const requestId = currentScope()?.id
+  if (LOGGER_CONFIG.format === 'json') {
+    const text = `${method} ${path}${status ? ` ${status}` : ''}`
+    writeRequestLine(level, formatJsonLine(level, text, { requestId, method, path, status, ms: duration, ip }))
+    return
+  }
 
   // Color based on HTTP status
   let statusColor = chalk.gray
   if (status) {
-    if (status >= 500) statusColor = chalk.red.bold        // Server errors
-    else if (status >= 400) statusColor = chalk.yellow     // Client errors
-    else if (status >= 300) statusColor = chalk.cyan       // Redirects
-    else if (status >= 200) statusColor = chalk.green      // Success
+    if (status >= 500)
+      statusColor = chalk.red.bold // Server errors
+    else if (status >= 400)
+      statusColor = chalk.yellow // Client errors
+    else if (status >= 300)
+      statusColor = chalk.cyan // Redirects
+    else if (status >= 200) statusColor = chalk.green // Success
   }
 
   // Color for HTTP method
@@ -177,11 +209,10 @@ export function request(method: string, path: string, status?: number, duration?
   const pathStr = chalk.white(path.padEnd(30))
   const statusStr = status ? `→ ${statusColor(status.toString())}` : ''
 
-  const message = `${ipStr}${methodStr} ${pathStr} ${statusStr}${durationStr}`
+  const message = `${ipStr}${methodStr} ${pathStr} ${statusStr}${durationStr}${formatId(requestId)}`
 
-  // Use appropriate log level based on status
-  const level = status && status >= 500 ? 'error' : status && status >= 400 ? 'warn' : 'info'
-  logger.log({ level, message })
+  if (fast) writeRequestLine(level, message)
+  else getLoggerForModule(REQUEST_LOG_MODULE).log({ level, message })
 }
 
 /**
@@ -222,10 +253,6 @@ export function timeEnd(label: string): void {
  * Clear all caches (useful for testing)
  */
 export function clearCache(): void {
-  const { clearColorCache } = require('./colors')
-  const { clearCallerCache } = require('./stack-trace')
-  const { clearLoggerCache } = require('./winston-logger')
-
   clearColorCache()
   clearCallerCache()
   clearLoggerCache()
@@ -243,7 +270,7 @@ export const logger = {
   plugin,
   framework,
   time,
-  timeEnd
+  timeEnd,
 }
 
 /**
@@ -258,7 +285,7 @@ export const log = {
   plugin,
   framework,
   time,
-  timeEnd
+  timeEnd,
 }
 
 /**
@@ -280,5 +307,5 @@ export default {
   timeEnd,
   logger,
   log,
-  clearCache
+  clearCache,
 }

@@ -3,7 +3,7 @@
  * Core application settings and metadata
  */
 
-import { defineConfig, config } from '@fluxstack/config'
+import { defineConfig, config } from '../../core/config/define'
 
 /**
  * App configuration schema
@@ -15,12 +15,17 @@ export const appConfig = defineConfig({
   description: config.string('APP_DESCRIPTION', 'A FluxStack application', false),
   env: config.enum('NODE_ENV', ['development', 'production', 'test'] as const, 'development', false),
 
+  /** Endereço público do site, sem barra no fim. Completa canonical, og:image e sitemap.xml. */
+  url: config.string('APP_URL', ''),
+  /** Idioma das páginas (`<html lang>`). */
+  lang: config.string('APP_LANG', 'pt-BR'),
+
   // Runtime mode (set by CLI: --backend-only, --frontend-only)
   mode: config.enum('FLUXSTACK_MODE', ['full-stack', 'backend-only', 'frontend-only'] as const, 'full-stack', false),
 
   // Security
   trustProxy: config.boolean('APP_TRUST_PROXY', false),
-  sessionSecret: config.string('APP_SESSION_SECRET', '')
+  sessionSecret: config.string('APP_SESSION_SECRET', ''),
 })
 
 // Export type

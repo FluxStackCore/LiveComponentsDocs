@@ -5,14 +5,9 @@
 
 import type { CLICommand } from '../command-registry'
 import { FluxStackBuilder } from '@core/build'
-import { fluxStackConfig } from '@config'
-import {
-  PluginRegistry,
-  PluginManager,
-  type FluxStack,
-} from '@fluxstack/plugin-kit'
-import type { FluxStackConfig } from '@config'
-import { pluginClientHooks } from '@core/server/plugin-client-hooks'
+import { buildConfig, fluxStackConfig } from '@config'
+import { buildLogger } from '@core/utils/build-logger'
+import { securityCheckEnabled, startSecurityCheck } from '../security-notice'
 
 export const buildCommand: CLICommand = {
   name: 'build',
@@ -22,82 +17,41 @@ export const buildCommand: CLICommand = {
   examples: [
     'flux build                  # Build both frontend and backend',
     'flux build --frontend-only  # Build only frontend',
-    'flux build --backend-only   # Build only backend'
+    'flux build --backend-only   # Build only backend',
+    'flux build --skip-type-check # Full build, even with type errors',
   ],
   options: [
     {
       name: 'frontend-only',
       description: 'Build only frontend',
-      type: 'boolean'
+      type: 'boolean',
     },
     {
       name: 'backend-only',
       description: 'Build only backend',
-      type: 'boolean'
+      type: 'boolean',
     },
     {
-      name: 'production',
-      description: 'Build for production (minified)',
+      name: 'skip-type-check',
+      description: 'Do not check the types (BUILD_TYPE_CHECK=false does the same)',
       type: 'boolean',
-      default: true
-    }
+    },
   ],
-  handler: async (args, options, context) => {
-    const config = fluxStackConfig
+  handler: async (_args, options) => {
+    // Hooks de build de plugins não rodam aqui: os plugins só são registrados em app/server/index.ts,
+    // e importá-lo inicia o servidor. Ver "Build Hooks" em
+    // https://github.com/FluxStackCore/FluxStack/blob/main/LLMD/core/build-system.md
+    const security = startSecurityCheck({ enabled: securityCheckEnabled(buildConfig.build.securityCheck) })
+    const builder = new FluxStackBuilder(fluxStackConfig)
 
-    // Load plugins for build hooks. PluginRegistry + PluginManager now
-    // come from @fluxstack/plugin-kit (the single source of truth).
-    // Both constructors expect the plugin-related config slice explicitly
-    // via `settings`, and the manager additionally requires `clientHooks`.
-    const pluginRegistry = new PluginRegistry({
-      logger: context.logger,
-      settings: config.plugins,
-    })
-    const pluginManager = new PluginManager<FluxStackConfig>({
-      config,
-      settings: config.plugins,
-      logger: context.logger,
-      clientHooks: {
-        register: (hookName: string, jsCode: string) =>
-          pluginClientHooks.register(hookName, jsCode),
-      },
-    })
-
-    try {
-      await pluginManager.initialize()
-      // Sync plugins to registry (same as framework does)
-      const discoveredPlugins = pluginManager.getRegistry().getAll()
-      const registryInternals = pluginRegistry as unknown as {
-        plugins: Map<string, FluxStack.Plugin>
-        dependencies: Map<string, string[]>
-        loadOrder: string[]
-        updateLoadOrder(): void
-      }
-      for (const plugin of discoveredPlugins) {
-        if (!pluginRegistry.has(plugin.name)) {
-          registryInternals.plugins.set(plugin.name, plugin)
-          if (plugin.dependencies) {
-            registryInternals.dependencies.set(plugin.name, plugin.dependencies)
-          }
-        }
-      }
-      try {
-        registryInternals.updateLoadOrder()
-      } catch {
-        registryInternals.loadOrder = Array.from(registryInternals.plugins.keys())
-      }
-    } catch (error) {
-      context.logger.warn('Failed to load plugins for build hooks', { error })
-    }
-
-    const builder = new FluxStackBuilder(config, pluginRegistry)
-
-    if (options['frontend-only']) {
-      await builder.buildClient()
-    } else if (options['backend-only']) {
-      await builder.buildServer()
-    } else {
-      await builder.build()
-    }
-  }
+    const result = options['frontend-only']
+      ? await builder.buildClient()
+      : options['backend-only']
+        ? await builder.buildServer()
+        : await builder.build(options['skip-type-check'] ? { typeCheck: false } : {})
+    // Sem isto, um build quebrado sai com código 0 e o Docker/CI segue em frente.
+    if (!result.success) process.exitCode = 1
+    const notice = security.finish()
+    if (notice) buildLogger.warn(notice)
+  },
 }

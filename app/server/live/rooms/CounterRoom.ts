@@ -14,19 +14,26 @@ interface CounterState {
 
 interface CounterEvents {
   'counter:updated': { count: number; updatedBy: string }
+  'presence:changed': { onlineCount: number }
 }
 
-export class CounterRoom extends LiveRoom<CounterState, {}, CounterEvents> {
+export class CounterRoom extends LiveRoom<CounterState, Record<string, never>, CounterEvents> {
   static roomName = 'counter'
+  // Só o servidor emite: sem isto, um membro da sala pode forjar estes eventos pelo navegador.
+  static $options = { clientEvents: [] }
   static defaultState: CounterState = { count: 0, lastUpdatedBy: null, onlineCount: 0 }
   static defaultMeta = {}
 
   onJoin(_ctx: RoomJoinContext) {
-    this.setState({ onlineCount: this.state.onlineCount + 1 })
+    const onlineCount = this.state.onlineCount + 1
+    this.setState({ onlineCount })
+    this.emit('presence:changed', { onlineCount })
   }
 
   onLeave(_ctx: RoomLeaveContext) {
-    this.setState({ onlineCount: Math.max(0, this.state.onlineCount - 1) })
+    const onlineCount = Math.max(0, this.state.onlineCount - 1)
+    this.setState({ onlineCount })
+    this.emit('presence:changed', { onlineCount })
   }
 
   increment(username: string) {

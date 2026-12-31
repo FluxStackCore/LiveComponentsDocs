@@ -2,9 +2,9 @@
  * FluxStack Configuration - Main Entry Point
  * Re-exports the complete FluxStack configuration from system/
  *
- * ✨ 100% modular configuration using defineConfig
- * ✨ No composer needed - direct config composition
- * ✨ All configs are type-safe with automatic validation
+ * 100% modular configuration using defineConfig
+ * No composer needed - direct config composition
+ * All configs are type-safe with automatic validation
  *
  * To customize configuration, edit the individual config files:
  * - system/app.config.ts - Application metadata
@@ -14,7 +14,6 @@
  * - system/logger.config.ts - Logging configuration
  * - system/plugins.config.ts - Plugin management
  * - system/monitoring.config.ts - Monitoring and metrics
- * - system/runtime.config.ts - Runtime-reloadable settings
  * - system/system.config.ts - System information
  * - database.config.ts - Database connection (optional)
  * - services.config.ts - JWT, Email, Storage (optional)
@@ -24,5 +23,5 @@ export {
   fluxStackConfig,
   fluxStackConfig as config,
   fluxStackConfig as default,
-  type FluxStackConfig
+  type FluxStackConfig,
 } from './system/fluxstack.config'

@@ -13,9 +13,6 @@ export * from './server'
 // Client components
 export * from './client'
 
-// Testing utilities
-export * from './testing'
-
 // Build system
 export * from './build'
 
@@ -47,7 +44,7 @@ export {
   timeEnd as logTimeEnd,
   clearCache as clearLoggerCache,
   logger,
-  log
+  log,
 } from './utils/logger'
 export type { Logger } from './utils/logger'
 // Note: BuildError types already exported via ./server
