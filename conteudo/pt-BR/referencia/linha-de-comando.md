@@ -1,0 +1,74 @@
+---
+titulo: Linha de comando
+descricao: Os comandos do dia a dia, os geradores e suas opções.
+---
+
+## No projeto
+
+| Comando | O que faz |
+| --- | --- |
+| `bun run dev` | Tudo em `http://localhost:3000`, recarregando ao salvar |
+| `bun run dev:backend` | Só o servidor |
+| `bun run dev:frontend` | Só o Vite, na porta 5173 |
+| `bun run build` | Build de produção, em `dist/` |
+| `bun run start` | Liga o build |
+| `bun test` | Testes |
+| `bunx tsc --noEmit` | Confere os tipos |
+| `bun run lint` | Procura problemas no código |
+| `bun run format` | Arruma a formatação |
+| `bun run cli help` | Lista os outros comandos |
+
+`bun run dev --port 4000` muda a porta. Depois de qualquer comando da CLI, `--help` mostra as opções.
+
+## Criar um projeto
+
+```bash sozinho
+bunx create-fluxstack meu-app
+```
+
+| Opção | O que faz |
+| --- | --- |
+| `--mode ssr` ou `--mode spa` | Páginas no servidor (padrão) ou SPA. Sem ela, o terminal pergunta |
+| `--db sqlite` | Guarda contas, sessões e tarefas num arquivo |
+| `--no-install` | Não instala as dependências |
+| `--no-git` | Não cria o repositório |
+
+Use `.` como nome para criar na pasta atual.
+
+## Gerar código
+
+```bash
+bun run make:component Placar --type=counter
+bun run cli generate route pedido
+bun run cli generate component Cartao
+bun run cli generate component Sobre --template page
+```
+
+| Comando | O que cria |
+| --- | --- |
+| `make:component Nome` | Live Component: a classe e a tela. `--type` é `basic`, `counter`, `form` ou `chat` |
+| `cli generate route nome` | Uma rota em `app/server/routes/`. Falta registrar com `.use()` |
+| `cli generate component Nome` | Um componente React. Com `--template page`, uma página |
+| `cli generate controller nome` | Um arquivo para as regras |
+| `cli generate service nome` | Um serviço |
+| `cli make:plugin nome` | Um plugin em `plugins/` |
+
+`--dry-run` mostra sem gravar, e `--force` escreve por cima.
+
+## Plugins
+
+| Comando | O que faz |
+| --- | --- |
+| `bun run cli plugin:add nome` | Confere, instala e libera um plugin do npm |
+| `bun run cli plugin:list` | Lista os plugins |
+| `bun run cli plugin:remove nome` | Tira da lista e desinstala |
+
+## Atualizar
+
+| Comando | O que faz |
+| --- | --- |
+| `bun run cli upgrade --dry-run` | Mostra o que mudaria |
+| `bun run cli upgrade` | Atualiza num branch novo |
+| `bun run cli upgrade --continue` | Segue depois de resolver conflitos |
+
+Veja [Atualizar o FluxStack](/docs/guias/atualizar).

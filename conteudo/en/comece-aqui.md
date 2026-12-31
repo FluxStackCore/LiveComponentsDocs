@@ -1,0 +1,112 @@
+---
+titulo: Start here
+descricao: In five minutes, a running project and a poll that changes on everyone's screen.
+---
+
+All you need is [Bun](https://bun.sh/docs/installation) 1.2 or newer.
+
+## 1. Create the project
+
+```bash
+bunx create-fluxstack my-app
+cd my-app
+bun run dev
+```
+
+If the terminal asks how to render pages, choose **SSR**, the default.
+
+Open `http://localhost:3000`. It is a sample app with counters, chat, forms, login and a blog. The API is documented at `http://localhost:3000/swagger`.
+
+## 2. Create a page
+
+Each file in `app/client/src/pages/` is an address. Create this one:
+
+```tsx app/client/src/pages/hello.tsx
+export const title = 'Hello'
+
+export default function Hello() {
+  return <h1 className="p-10 text-3xl text-white">Rendered on the server at {new Date().toLocaleTimeString('en')}</h1>
+}
+```
+
+Open `/hello`. It is already in the menu. The page runs on the server and arrives ready: none of your JavaScript went to the browser.
+
+## 3. A live poll
+
+Coffee or tea? Everyone votes, and everyone sees the numbers move. It takes three files.
+
+**The server holds the state.** Changing a field is enough to update the screens:
+
+```ts app/server/live/LivePoll.ts
+import { LiveComponent } from '@core/types/types'
+
+export class LivePoll extends LiveComponent<typeof LivePoll.defaultState> {
+  static componentName = 'LivePoll'
+  static singleton = true // one, shared by everyone
+  static publicActions = ['vote'] as const // all a browser may call
+  static updatableFields = [] as const // no field can be written from outside
+  static defaultState = { coffee: 0, tea: 0 }
+
+  vote({ option }: { option: 'coffee' | 'tea' }) {
+    if (option === 'coffee') this.state.coffee++
+    else this.state.tea++
+  }
+}
+```
+
+**The screen uses the class like a hook:**
+
+```tsx app/client/src/live/Poll.tsx
+'use client'
+import { Live } from '@/core/client'
+import { LivePoll } from '@server/live/LivePoll'
+
+export function Poll() {
+  const poll = Live.use(LivePoll)
+  const { coffee, tea } = poll.$state
+  return (
+    <div className="flex gap-3">
+      <button className="btn-theme" disabled={!poll.$ready} onClick={() => poll.vote({ option: 'coffee' })}>
+        Coffee: {coffee}
+      </button>
+      <button className="btn-theme" disabled={!poll.$ready} onClick={() => poll.vote({ option: 'tea' })}>
+        Tea: {tea}
+      </button>
+    </div>
+  )
+}
+```
+
+**And the page puts them together:**
+
+```tsx app/client/src/pages/poll.tsx
+import { LivePage } from '../framework/LivePage'
+import { Poll } from '../live/Poll'
+
+export const title = 'Poll'
+
+export default function PollPage() {
+  return (
+    <LivePage title="Coffee or tea?">
+      <Poll />
+    </LivePage>
+  )
+}
+```
+
+Restart `bun run dev` so the server learns about the new class. Open `/poll` in two windows and vote.
+
+> [!NOTA]
+> This poll lives in memory and starts over when the last person leaves. To keep the votes, save them to a database inside the action.
+
+## What happened
+
+- **You wrote no route, no `fetch` and no connection code.** Calling `vote` in the browser runs the method on the server.
+- **Only the field that changed travels.** A vote for coffee sends the new `coffee`, not the whole state.
+- **The types are the ones in the class.** Write `votee` in the button and TypeScript complains.
+- **The body of the methods never leaves the server.** The browser gets only the name, the initial state and the list of actions.
+
+## Next step
+
+- Learn by building: the [tutorial](/docs/tutorial/1-projeto) makes a complete app (in Portuguese, for now).
+- Coming from Next.js? See [what changes](/docs/vindo-do-next) (in Portuguese, for now).
