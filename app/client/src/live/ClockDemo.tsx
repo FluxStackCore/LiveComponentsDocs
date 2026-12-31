@@ -1,3 +1,4 @@
+'use client'
 import { Live } from '@/core/client'
 import { LiveClock } from '@server/live/LiveClock'
 

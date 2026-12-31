@@ -1,5 +1,3 @@
-export type { Locale } from './types'
+export { useLocale } from './context'
 export type { TranslationKey } from './context'
-export { LocaleProvider, useLocale } from './context'
-export { pt } from './translations/pt'
-export { en } from './translations/en'
+export type { Locale } from './types'

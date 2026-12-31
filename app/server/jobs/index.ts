@@ -14,4 +14,4 @@
  *   // numa rota, Server Action ou Live Component
  *   await welcome.enqueue({ userId: 7 })
  */
-export {}
+export { limparUploads } from './limparUploads'

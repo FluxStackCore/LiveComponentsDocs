@@ -1,3 +1,4 @@
+'use client'
 import { useState, useEffect, useRef, useCallback } from 'react'
 
 // ─── Types ──────────────────────────────────────────────────────────────────────
@@ -399,9 +400,7 @@ export function useActiveSection(sectionIds: string[]): string {
           .filter((e) => e.isIntersecting)
           .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)
 
-        if (visible.length > 0) {
-          setActiveId(visible[0].target.id)
-        }
+        if (visible[0]) setActiveId(visible[0].target.id)
       },
       {
         rootMargin: '-80px 0px -60% 0px',

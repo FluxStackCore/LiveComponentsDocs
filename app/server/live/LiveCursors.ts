@@ -5,6 +5,8 @@ import { LiveComponent, type FluxStackWebSocket } from '@core/types/types'
 // Componente Cliente (Ctrl+Click para navegar)
 import type { CursorsDemo as _Client } from '@client/src/live/CursorsDemo'
 
+const clamp = (value: unknown) => Math.min(100, Math.max(0, Number(value) || 0))
+
 interface CursorData {
   x: number
   y: number
@@ -15,6 +17,8 @@ interface CursorData {
 export class LiveCursors extends LiveComponent<typeof LiveCursors.defaultState> {
   static componentName = 'LiveCursors'
   static publicActions = ['move'] as const
+  static updatableFields = []
+  static actionRateLimit = { maxCalls: 40, windowMs: 1000 }
   static defaultState = {
     cursors: {} as Record<string, CursorData>,
     myId: '' as string,
@@ -42,8 +46,8 @@ export class LiveCursors extends LiveComponent<typeof LiveCursors.defaultState> 
     super(initialState, ws, options)
 
     const myId = this.userId || `user-${Math.random().toString(36).slice(2, 8)}`
-    const color = LiveCursors.COLORS[Math.floor(Math.random() * LiveCursors.COLORS.length)]
-    const name = LiveCursors.NAMES[Math.floor(Math.random() * LiveCursors.NAMES.length)]
+    const color = LiveCursors.COLORS[Math.floor(Math.random() * LiveCursors.COLORS.length)] ?? ''
+    const name = LiveCursors.NAMES[Math.floor(Math.random() * LiveCursors.NAMES.length)] ?? ''
 
     this.setState({ myId: myId, myColor: color, myName: name })
 
@@ -65,8 +69,8 @@ export class LiveCursors extends LiveComponent<typeof LiveCursors.defaultState> 
   async move(payload: { x: number; y: number }) {
     this.emitRoomEvent('CURSOR_MOVE', {
       userId: this.state.myId,
-      x: payload.x,
-      y: payload.y,
+      x: clamp(payload.x),
+      y: clamp(payload.y),
       color: this.state.myColor,
       name: this.state.myName,
     })

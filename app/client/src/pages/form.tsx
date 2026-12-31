@@ -1,12 +1,15 @@
-// Página /form (file-based). Demo Live — React normal.
 import { LivePage } from '../framework/LivePage'
+import type { Metadata } from '../framework/routes'
 import { FormDemo } from '../live/FormDemo'
 
-export const title = 'Form'
+export const metadata: Metadata = {
+  title: 'Live Form · FluxStack Live',
+  description: 'Formulário com campos sincronizados pelo servidor.',
+}
 
 export default function FormPage() {
   return (
-    <LivePage title="Live Form" description="Formulário com campos sincronizados pelo servidor via proxy Live.">
+    <LivePage title="Live Form" description="Formulário com campos sincronizados pelo servidor.">
       <FormDemo />
     </LivePage>
   )

@@ -1,5 +1,5 @@
-import { useState, useEffect, useRef, useCallback } from 'react'
-import mermaid from 'mermaid'
+'use client'
+import { useState, useEffect, useId, useRef, useCallback } from 'react'
 import { Live } from '@/core/client'
 import { DocsSidebar, useActiveSection, allSectionIds } from '../components/docs/DocsSidebar'
 import { LiveCounter } from '@server/live/LiveCounter'
@@ -12,43 +12,50 @@ import { getCharts } from '../i18n/translations/charts'
 
 // ─── Mermaid Init ───────────────────────────────────────────────────────────────
 
-mermaid.initialize({
-  startOnLoad: false,
-  theme: 'dark',
-  themeVariables: {
-    primaryColor: '#7c3aed',
-    primaryTextColor: '#e2e8f0',
-    primaryBorderColor: '#8b5cf6',
-    lineColor: '#a78bfa',
-    secondaryColor: '#1e1b4b',
-    tertiaryColor: '#0f172a',
-    fontFamily: 'ui-monospace, monospace',
-    fontSize: '14px',
-    background: '#0f172a',
-    mainBkg: '#1e1b4b',
-    nodeBorder: '#8b5cf6',
-    clusterBkg: '#1e1b4b',
-    clusterBorder: '#4c1d95',
-    titleColor: '#e2e8f0',
-    edgeLabelBackground: '#1e1b4b',
-    nodeTextColor: '#e2e8f0',
-  },
-})
+// Baixada só quando há um diagrama na tela: são centenas de KB, e o servidor não precisa dela.
+let loading: Promise<typeof import('mermaid').default> | undefined
+const loadMermaid = () =>
+  (loading ??= import('mermaid').then(({ default: mermaid }) => {
+    mermaid.initialize({
+      startOnLoad: false,
+      theme: 'dark',
+      themeVariables: {
+        primaryColor: '#7c3aed',
+        primaryTextColor: '#e2e8f0',
+        primaryBorderColor: '#8b5cf6',
+        lineColor: '#a78bfa',
+        secondaryColor: '#1e1b4b',
+        tertiaryColor: '#0f172a',
+        fontFamily: 'ui-monospace, monospace',
+        fontSize: '14px',
+        background: '#0f172a',
+        mainBkg: '#1e1b4b',
+        nodeBorder: '#8b5cf6',
+        clusterBkg: '#1e1b4b',
+        clusterBorder: '#4c1d95',
+        titleColor: '#e2e8f0',
+        edgeLabelBackground: '#1e1b4b',
+        nodeTextColor: '#e2e8f0',
+      },
+    })
+    return mermaid
+  }))
 
 function MermaidDiagram({ chart, className = '' }: { chart: string; className?: string }) {
   const containerRef = useRef<HTMLDivElement>(null)
   const [svg, setSvg] = useState('')
-  const idRef = useRef(`mermaid-${Math.random().toString(36).slice(2, 9)}`)
+  const id = `mermaid-${useId().replace(/[^\w-]/g, '')}`
 
   const renderChart = useCallback(async () => {
     try {
-      const { svg: renderedSvg } = await mermaid.render(idRef.current, chart)
+      const mermaid = await loadMermaid()
+      const { svg: renderedSvg } = await mermaid.render(id, chart)
       setSvg(renderedSvg)
     } catch {
       // fallback: show raw chart
       setSvg('')
     }
-  }, [chart])
+  }, [chart, id])
 
   useEffect(() => {
     renderChart()
@@ -155,8 +162,8 @@ function FrameworkTabs({ frameworks }: {
               onClick={() => setActive(fw.id)}
               className={`px-4 py-2 rounded-lg text-sm font-medium border transition-all ${
                 isActive
-                  ? colors.active
-                  : `bg-white/5 border-white/10 text-gray-400 hover:text-gray-200 hover:bg-white/10 ${colors.inactive}`
+                  ? colors?.active
+                  : `bg-white/5 border-white/10 text-gray-400 hover:text-gray-200 hover:bg-white/10 ${colors?.inactive ?? ''}`
               }`}
             >
               {fw.label} <span className="text-xs opacity-60 ml-1">{fw.subtitle}</span>

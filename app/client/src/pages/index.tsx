@@ -1,10 +1,17 @@
-// Página HOME — rota / (file-based: app/client/src/pages/index.tsx)
-// Componente React normal. Server component (sem Live) → 0 JS no client.
-import { RscHomePage } from '../framework/RscHomePage'
+import { LiveShell } from '../framework/LiveShell'
+import type { Metadata } from '../framework/routes'
+import { LiveDocsPage } from './LiveDocsPage'
 
-export const title = 'FluxStack'
-export const nav = 'Home'
+export const metadata: Metadata = {
+  title: 'Live Components · FluxStack',
+  description:
+    'Componentes com estado no servidor, sincronizados em tempo real com o navegador. Documentação com demonstrações ao vivo.',
+}
 
-export default function HomePage() {
-  return <RscHomePage />
+export default function Docs() {
+  return (
+    <LiveShell params={{}} ssr preload={[LiveDocsPage]}>
+      <LiveDocsPage />
+    </LiveShell>
+  )
 }

@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+'use client'
+import { useEffect, useRef, useState } from 'react'
+import { useTabName } from '../hooks/useTabName'
 import { Live } from '@/core/client'
 import { LiveChat } from '@server/live/LiveChat'
 
@@ -7,16 +9,10 @@ export function ChatDemo() {
   const [user, setUser] = useState('')
   const containerRef = useRef<HTMLDivElement | null>(null)
   const wasNearBottomRef = useRef(true)
-  const defaultUser = useMemo(() => {
-    if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
-      return `user-${crypto.randomUUID().slice(0, 6)}`
-    }
-    return `user-${Math.random().toString(36).slice(2, 8)}`
-  }, [])
+  const defaultUser = useTabName('chat', () => `user-${Math.random().toString(36).slice(2, 8)}`)
 
   const chat = Live.use(LiveChat, {
     room: 'global-chat',
-    initialState: LiveChat.defaultState,
     persistState: false
   })
 

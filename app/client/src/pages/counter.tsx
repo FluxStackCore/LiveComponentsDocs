@@ -1,14 +1,15 @@
-// Página /counter (file-based). Demo Live — React normal.
-// O HTML sai com o estado inicial do CounterDemo; no navegador ele conecta e
-// assume o estado do servidor. O LivePage cuida da conexão.
 import { LivePage } from '../framework/LivePage'
+import type { Metadata } from '../framework/routes'
 import { CounterDemo } from '../live/CounterDemo'
 
-export const title = 'Counters'
+export const metadata: Metadata = {
+  title: 'Counters · FluxStack Live',
+  description: 'Estado local, isolado por sala e compartilhado em tempo real.',
+}
 
 export default function CounterPage() {
   return (
-    <LivePage title="Counters" description="Estado local, sala isolada e sala compartilhada em tempo real.">
+    <LivePage title="Counters" description="Estado local, isolado por sala e compartilhado em tempo real.">
       <CounterDemo />
     </LivePage>
   )

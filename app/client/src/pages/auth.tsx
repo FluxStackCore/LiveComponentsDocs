@@ -1,12 +1,15 @@
-// Página /auth (file-based). Demo Live — React normal.
 import { LivePage } from '../framework/LivePage'
+import type { Metadata } from '../framework/routes'
 import { AuthDemo } from '../live/AuthDemo'
 
-export const title = 'Auth'
+export const metadata: Metadata = {
+  title: 'Auth · FluxStack Live',
+  description: 'Papéis e permissões declarados na classe.',
+}
 
 export default function AuthPage() {
   return (
-    <LivePage title="Auth" description="Autenticação declarativa para Live Components com $auth.">
+    <LivePage title="Auth" description="Papéis e permissões declarados na classe.">
       <AuthDemo />
     </LivePage>
   )

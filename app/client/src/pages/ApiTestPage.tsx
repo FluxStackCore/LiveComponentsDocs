@@ -1,6 +1,6 @@
 'use client'
 import type { ReactNode } from 'react'
-import { BackButton } from '../components/BackButton'
+import { RscLink } from '../framework/RscLink'
 
 export function ApiTestPage({
   apiResponse,
@@ -18,7 +18,9 @@ export function ApiTestPage({
   return (
     <div className="container mx-auto px-3 sm:px-4 py-6 sm:py-8 max-w-4xl">
       <div className="flex items-center gap-3 sm:gap-4 mb-6 sm:mb-8">
-        <BackButton />
+        <RscLink href="/home" className="text-gray-400 hover:text-white">
+          ←
+        </RscLink>
         <h1 className="text-2xl sm:text-3xl font-bold bg-theme-gradient bg-clip-text text-transparent">
           Eden Treaty API Test
         </h1>

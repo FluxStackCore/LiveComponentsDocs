@@ -1,11 +1,13 @@
-import { Link } from 'react-router'
+'use client'
 import { useLiveComponents } from '@/core/client'
+import { RscLink } from '../framework/RscLink'
+import { useApiStatus } from '../hooks/useApiStatus'
 import FluxStack from '@client/src/assets/fluxstack.svg'
 
 const demos = [
   { to: '/counter', icon: '#', title: 'Counter', desc: 'Reactive state + room events', tag: 'state' },
   { to: '/form', icon: '>', title: 'Form', desc: '$field() binding + validation', tag: 'binding' },
-  { to: '/chat', icon: '@', title: 'Chat', desc: 'Real-time messaging via WS', tag: 'realtime' },
+  { to: '/chat', icon: '@', title: 'Chat', desc: 'Real-time messaging', tag: 'realtime' },
   { to: '/clock', icon: '~', title: 'Clock', desc: 'Server-side tick + timezone', tag: 'lifecycle' },
   { to: '/cursors', icon: '^', title: 'Cursors', desc: 'Multi-user mouse tracking', tag: 'rooms' },
   { to: '/upload', icon: '!', title: 'Upload', desc: 'Chunked binary upload', tag: 'binary' },
@@ -25,7 +27,8 @@ const tagColors: Record<string, string> = {
   security: 'text-red-400 bg-red-400/10 border-red-400/20',
 }
 
-export function HomePage({ apiStatus }: { apiStatus: 'checking' | 'online' | 'offline' }) {
+export function HomePage() {
+  const apiStatus = useApiStatus()
   const { connected } = useLiveComponents()
 
   return (
@@ -45,7 +48,7 @@ export function HomePage({ apiStatus }: { apiStatus: 'checking' | 'online' | 'of
             </div>
 
             <p className="text-gray-400 text-sm sm:text-base max-w-xl mx-auto mb-6">
-              Server-side components with reactive state synced to the browser over WebSocket.
+              Server-side components with reactive state synced to the browser in real time.
               Write logic once on the server — clients update in real-time.
             </p>
 
@@ -102,9 +105,9 @@ export function HomePage({ apiStatus }: { apiStatus: 'checking' | 'online' | 'of
                   : 'bg-gray-500/10 text-gray-400 border-gray-500/20'
               }`}>
                 <div className={`w-1.5 h-1.5 rounded-full ${connected ? 'bg-emerald-400 animate-pulse' : 'bg-gray-500'}`} />
-                {connected ? 'WebSocket Live' : 'WS Disconnected'}
+                {connected ? 'Live connected' : 'Live disconnected'}
               </div>
-              <span className="text-gray-600 font-mono">v0.8.0</span>
+              <span className="text-gray-600 font-mono">v0.12.2</span>
             </div>
           </div>
         </div>
@@ -119,9 +122,9 @@ export function HomePage({ apiStatus }: { apiStatus: 'checking' | 'online' | 'of
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3">
             {demos.map((demo) => (
-              <Link
+              <RscLink
                 key={demo.to}
-                to={demo.to}
+                href={demo.to}
                 className="group relative bg-white/[0.02] border border-white/[0.06] rounded-xl p-4 hover:bg-white/[0.05] hover:border-white/[0.12] transition-all duration-200 overflow-hidden"
               >
                 {/* Glow on hover */}
@@ -137,7 +140,7 @@ export function HomePage({ apiStatus }: { apiStatus: 'checking' | 'online' | 'of
                   <h3 className="text-sm font-semibold text-white mb-1 group-hover:text-theme transition-colors">{demo.title}</h3>
                   <p className="text-[11px] text-gray-500 leading-relaxed">{demo.desc}</p>
                 </div>
-              </Link>
+              </RscLink>
             ))}
           </div>
         </div>
@@ -151,7 +154,7 @@ export function HomePage({ apiStatus }: { apiStatus: 'checking' | 'online' | 'of
             <span className="text-gray-800">|</span>
             <span>react 19</span>
             <span className="text-gray-800">|</span>
-            <span>websocket</span>
+            <span>sse / websocket</span>
             <span className="text-gray-800">|</span>
             <span>typescript</span>
           </div>

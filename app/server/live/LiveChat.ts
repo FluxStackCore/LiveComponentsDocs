@@ -15,6 +15,8 @@ export type ChatMessage = {
 export class LiveChat extends LiveComponent<typeof LiveChat.defaultState> {
   static componentName = 'LiveChat'
   static publicActions = ['sendMessage'] as const
+  static updatableFields = []
+  static actionRateLimit = { maxCalls: 5, windowMs: 10_000 }
   static defaultState = {
     messages: [] as ChatMessage[]
   }
@@ -46,14 +48,14 @@ export class LiveChat extends LiveComponent<typeof LiveChat.defaultState> {
   }
 
   async sendMessage(payload: { user: string; text: string }) {
-    const text = payload.text?.trim()
-    const user = payload.user?.trim() || 'anonymous'
+    const text = String(payload.text ?? '').trim()
+    const user = String(payload.user ?? '').trim().slice(0, 30) || 'anonymous'
 
     if (!text) {
       throw new Error('Message cannot be empty')
     }
 
-    if (text.length > 500) {
+    if (text.length > 300) {
       throw new Error('Message too long')
     }
 

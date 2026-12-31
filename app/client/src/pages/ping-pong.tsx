@@ -1,12 +1,15 @@
-// Página /ping-pong (file-based). Demo Live — React normal.
 import { LivePage } from '../framework/LivePage'
+import type { Metadata } from '../framework/routes'
 import { PingPongDemo } from '../live/PingPongDemo'
 
-export const title = 'Ping-Pong'
+export const metadata: Metadata = {
+  title: 'Ping Pong · FluxStack Live',
+  description: 'Tempo de ida e volta das mensagens binárias.',
+}
 
 export default function PingPongPage() {
   return (
-    <LivePage title="Ping-Pong" description="Latency demo com codec binário msgpack no WebSocket.">
+    <LivePage title="Ping Pong" description="Tempo de ida e volta das mensagens binárias.">
       <PingPongDemo />
     </LivePage>
   )

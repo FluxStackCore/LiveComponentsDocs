@@ -1,3 +1,4 @@
+'use client'
 import { useRef, useCallback } from 'react'
 import { Live } from '@/core/client'
 import { LiveCursors } from '@server/live/LiveCursors'
