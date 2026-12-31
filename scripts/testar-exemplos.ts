@@ -1,0 +1,83 @@
+/**
+ * Copia para um projeto de verdade o que as páginas mandam escrever, na ordem em que mandam.
+ *
+ *   bun scripts/testar-exemplos.ts <pasta do projeto> <página> [<página>...]
+ *   bun scripts/testar-exemplos.ts C:/tmp/plateia tutorial/1-projeto en:comece-aqui
+ *
+ * Opções: --listar mostra os comandos; --comandos roda os que não são `sozinho` nem ficam no ar (`bun run dev`).
+ * Falha se um bloco de código não diz de que arquivo é, ou se uma mudança não encontra as linhas que troca.
+ */
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { lerBlocos, lerMudanca, type Linha } from '../app/client/src/docs/blocos'
+
+const opcoes = process.argv.slice(2).filter((parte) => parte.startsWith('--'))
+const [pasta = '', ...paginas] = process.argv.slice(2).filter((parte) => !parte.startsWith('--'))
+if (!pasta || paginas.length === 0) throw new Error('uso: testar-exemplos.ts <projeto> <página>...')
+const projeto = resolve(pasta)
+
+const COM_ARQUIVO = ['ts', 'tsx', 'css', 'json']
+const FICA_NO_AR = /^(cd |bun run (dev|start)|bunx create-fluxstack)/
+
+const ler = (arquivo: string) => readFileSync(join(projeto, arquivo), 'utf8').replaceAll('\r\n', '\n')
+
+/** Troca cada trecho do bloco; uma linha `...` separa trechos distantes. */
+function mudar(texto: string, linhas: Linha[], onde: string): string {
+  const trechos: Linha[][] = [[]]
+  for (const linha of linhas) {
+    if (linha.tipo === 'igual' && linha.texto.trim() === '...') trechos.push([])
+    else trechos.at(-1)?.push(linha)
+  }
+  return trechos.reduce((atual, trecho) => {
+    const junta = (fora: Linha['tipo']) =>
+      trecho.flatMap(({ tipo, texto: linha }) => (tipo === fora ? [] : [linha])).join('\n')
+    const [antes, depois] = [junta('mais'), junta('menos')]
+    const vezes = `\n${atual}\n`.split(`\n${antes}\n`).length - 1
+    if (vezes !== 1) throw new Error(`${onde}: o trecho aparece ${vezes} vezes no arquivo:\n${antes}`)
+    return `\n${atual}\n`.replace(`\n${antes}\n`, () => `\n${depois}\n`).slice(1, -1)
+  }, texto)
+}
+
+let arquivos = 0
+for (const pagina of paginas) {
+  const [slug = '', idioma = 'pt-BR'] = pagina.split(':').reverse()
+  const markdown = readFileSync(join(import.meta.dir, '..', 'conteudo', idioma, `${slug}.md`), 'utf8')
+  const vistos = new Set<string>()
+  for (const { lang, arquivo, opcoes: marcas, codigo } of lerBlocos(markdown)) {
+    const onde = `${pagina} → ${arquivo ?? lang}`
+    if (lang === 'bash') {
+      for (const comando of codigo.split('\n').map((linha) => linha.replace(/\s+#.*$/, '').trim())) {
+        if (!comando || comando.startsWith('#')) continue
+        const roda = opcoes.includes('--comandos') && !marcas.includes('sozinho') && !FICA_NO_AR.test(comando)
+        if (opcoes.includes('--listar') || roda) console.log(`  $ ${comando}`)
+        if (!roda) continue
+        const { exitCode, stdout, stderr } = Bun.spawnSync(['bash', '-c', comando], { cwd: projeto })
+        if (exitCode !== 0) throw new Error(`${pagina}: "${comando}" saiu com ${exitCode}\n${stdout}\n${stderr}`)
+      }
+      continue
+    }
+    if (marcas.includes('trecho')) {
+      // Um pedaço repetido para explicar: cada linha tem de existir num arquivo já mostrado na página.
+      const tudo = [...vistos].map(ler).join('\n').split('\n').map((linha) => linha.trim())
+      const faltam = codigo.split('\n').filter((linha) => linha.trim() && !tudo.includes(linha.trim()))
+      if (faltam.length > 0) throw new Error(`${onde}: linhas que não estão em nenhum arquivo da página:\n${faltam.join('\n')}`)
+      continue
+    }
+    if (!arquivo) {
+      if (COM_ARQUIVO.includes(lang)) throw new Error(`${onde}: falta o caminho do arquivo\n${codigo}`)
+      continue
+    }
+    if (!COM_ARQUIVO.includes(lang)) continue
+    const destino = join(projeto, arquivo)
+    if (marcas.includes('mudar')) {
+      if (!existsSync(destino)) throw new Error(`${onde}: o arquivo não existe no projeto`)
+      writeFileSync(destino, mudar(ler(arquivo), lerMudanca(codigo), onde))
+    } else {
+      mkdirSync(dirname(destino), { recursive: true })
+      writeFileSync(destino, `${codigo}\n`)
+    }
+    vistos.add(arquivo)
+    arquivos++
+  }
+}
+console.log(`${paginas.length} página(s), ${arquivos} arquivo(s) escritos em ${projeto}`)
