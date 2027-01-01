@@ -17,7 +17,7 @@
   --mais: light-dark(#e1f2e4, #12301f);
   --menos: light-dark(#fbe6e2, #3a1c18);
 
-  /* As quatro pessoas da roda */
+  /* As pessoas do quadro e do estúdio */
   --cor-1: light-dark(#d9472b, #f0694e);
   --cor-2: light-dark(#e5a800, #f3c13a);
   --cor-3: light-dark(#2458a6, #6b9df0);
@@ -679,60 +679,101 @@ button:disabled {
   max-width: 46rem;
 }
 
-.roda {
-  padding: clamp(1rem, 2.5vw, 2rem);
-  border: 1px solid var(--risco);
+/* As duas telas ficam lado a lado também no celular: é ver uma mudar com a outra que explica tudo. */
+.quadro-telas {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(0.6rem, 2vw, 1.5rem);
+}
+/* A altura do quadro antes de ele chegar: a página não pula. */
+.quadro-vazio {
+  aspect-ratio: 8 / 5;
+}
+.tela {
+  --caneta: var(--cor-1);
+  border: 2px solid var(--caneta);
   background: var(--folha);
 }
-.roda-linha {
-  display: grid;
-  grid-template-columns: 6rem repeat(16, minmax(0, 1fr));
-  gap: 0.4rem;
-  align-items: center;
-  margin-bottom: 0.4rem;
+.tela[data-cor="3"] {
+  --caneta: var(--cor-3);
 }
-.roda-nome {
-  font-weight: 600;
+.tela[data-cor="4"] {
+  --caneta: var(--cor-4);
 }
-.casa {
-  aspect-ratio: 1;
-  max-height: 3.6rem;
-  width: 100%;
-  border: 1.5px solid var(--risco);
-  background: var(--papel);
-  transition: background 0.12s;
-}
-.casa:nth-child(4n + 2) {
-  border-color: var(--tinta-2);
-}
-.casa:hover:not(:disabled) {
-  border-color: var(--tinta);
-}
-.casa[data-cor="1"] {
-  border-color: var(--cor-1);
-  background: var(--cor-1);
-}
-.casa[data-cor="2"] {
-  border-color: var(--cor-2);
-  background: var(--cor-2);
-}
-.casa[data-cor="3"] {
-  border-color: var(--cor-3);
-  background: var(--cor-3);
-}
-.casa[data-cor="4"] {
-  border-color: var(--cor-4);
-  background: var(--cor-4);
-}
-.casa[data-agora] {
-  box-shadow: 0 0 0 3px var(--tinta);
-}
-.roda-pe {
+.tela figcaption {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.6rem;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.4rem 0.75rem;
+  border-bottom: 1px solid var(--risco);
+  font-weight: 700;
+}
+.tela figcaption button {
+  font-weight: 400;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.tela svg {
+  display: block;
+  width: 100%;
+  cursor: crosshair;
+  touch-action: none;
+}
+.tela polyline {
+  fill: none;
+  stroke: var(--cor-1);
+  stroke-width: 1.3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.tela polyline[data-cor="2"] {
+  stroke: var(--cor-2);
+}
+.tela polyline[data-cor="3"] {
+  stroke: var(--cor-3);
+}
+.tela polyline[data-cor="4"] {
+  stroke: var(--cor-4);
+}
+.quadro-viagem {
+  display: block;
+  margin-top: 0.75rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.quadro-convite {
+  display: flex;
+  gap: 1rem;
   align-items: center;
-  margin-top: 1.1rem;
+  margin-top: 1rem;
+}
+/* Preto no branco nos dois temas: é o que toda câmera lê. */
+.quadro-convite svg {
+  display: block;
+  width: 7.5rem;
+  height: 7.5rem;
+  background: #fff;
+  fill: #000;
+  shape-rendering: crispEdges;
+}
+.quadro-convite p {
+  max-width: 24rem;
+}
+.quadro-convite p a {
+  display: block;
+  text-decoration: underline;
+}
+.quadro-cheio {
+  max-width: 60rem;
+  margin: 0 auto;
+  padding: 1rem;
+}
+.quadro-cheio h1 {
+  font-size: 1.3rem;
+  font-weight: 750;
+}
+.quadro-cheio p {
+  margin-bottom: 0.75rem;
 }
 .gente {
   display: flex;
@@ -750,18 +791,6 @@ button:disabled {
 }
 .gente[data-viva]::before {
   background: var(--cor-4);
-}
-.roda-dica {
-  margin-top: 0.75rem;
-  color: var(--tinta-2);
-}
-.janela-roda {
-  padding: 1rem;
-}
-.janela-roda h1 {
-  margin-bottom: 0.5rem;
-  font-size: 1.3rem;
-  font-weight: 750;
 }
 .lado-a-lado {
   display: grid;
@@ -989,13 +1018,13 @@ button:disabled {
   }
 }
 @media (max-width: 40rem) {
-  /* Dois compassos por linha, para o dedo acertar o quadrado. */
-  .roda-linha {
-    grid-template-columns: repeat(8, minmax(0, 1fr));
-    margin-bottom: 0.9rem;
+  .quadro-convite > a,
+  .quadro-convite span {
+    display: none; /* já está no celular */
   }
-  .roda-nome {
-    grid-column: 1 / -1;
+  .tela figcaption {
+    padding: 0.3rem 0.5rem;
+    font-size: 0.9rem;
   }
   .topo {
     column-gap: 0.75rem;

@@ -1,14 +1,14 @@
 import { FLUXSTACK_VERSION } from '@core/utils/version'
 import { Codigo } from '../docs/Codigo'
 import { EnderecoAntigo } from '../docs/EnderecoAntigo'
-import { LivePage } from '../framework/LivePage'
 import type { Metadata } from '../framework/routes'
 import { RscLink } from '../framework/RscLink'
-import { Roda } from '../live/Roda'
+import { QuadroQuandoPerto } from '../live/QuadroQuandoPerto'
 import { getT, href } from '../messages'
 // O código mostrado é o arquivo que está rodando, e não uma cópia.
-import noServidor from '../../../server/live/LiveRoda.ts?raw'
-import naTela from '../live/Roda.tsx?raw'
+import noServidor from '../../../server/live/LiveQuadro.ts?raw'
+import naSala from '../../../server/live/rooms/QuadroRoom.ts?raw'
+import naTela from '../live/Tela.tsx?raw'
 
 export const metadata = (): Metadata => ({
   title: getT('inicio')('tituloPagina'),
@@ -27,7 +27,6 @@ const VEM = [
 
 export default function Inicio() {
   const t = getT('inicio')
-  const roda = getT('roda')
   return (
     <div className="inicio">
       <EnderecoAntigo />
@@ -52,12 +51,10 @@ export default function Inicio() {
 
       <section className="palco">
         <div className="palco-texto">
-          <h2>{t('rodaTitulo')}</h2>
-          <p>{t('rodaTexto')}</p>
+          <h2>{t('quadroTitulo')}</h2>
+          <p>{t('quadroTexto')}</p>
         </div>
-        <LivePage>
-          <Roda textos={roda.texts} janela={href('/roda')} />
-        </LivePage>
+        <QuadroQuandoPerto textos={getT('quadro').texts} endereco={href('/quadro')} />
       </section>
 
       <section className="palco">
@@ -79,12 +76,13 @@ export default function Inicio() {
           <div>
             <h3>{t('noServidor')}</h3>
             <p>{t('noServidorTexto')}</p>
-            <Codigo info="ts app/server/live/LiveRoda.ts" codigo={noServidor.trim()} />
+            <Codigo info="ts app/server/live/rooms/QuadroRoom.ts" codigo={naSala.trim()} />
+            <Codigo info="ts app/server/live/LiveQuadro.ts" codigo={noServidor.trim()} />
           </div>
           <div>
             <h3>{t('naTela')}</h3>
             <p>{t('naTelaTexto')}</p>
-            <Codigo info="tsx app/client/src/live/Roda.tsx" codigo={naTela.trim()} />
+            <Codigo info="tsx app/client/src/live/Tela.tsx" codigo={naTela.trim()} />
           </div>
         </div>
       </section>

@@ -99,6 +99,7 @@ live-docs.marcosbrendon.com {
 
 Não há contas nem login. As demonstrações têm limite de chamadas por segundo e:
 
-- **Roda e cursores** são de todos, mas só aceitam quadrados e posições: não há texto.
+- **Cursores** são de todos, mas só aceitam posições: não há texto.
+- **Quadro** da página inicial: um para cada visita, e só entra quem recebeu o código.
 - **Conversa** começa numa sala só da pessoa, com código sorteado. Entra quem recebe o convite.
 - **Envio** aceita só PNG, JPEG e WebP de até 2 MB. `app/server/jobs/limparUploads.ts` apaga em dez minutos e guarda no máximo quarenta.
