@@ -108,7 +108,7 @@ export class LiveEstudio extends LiveComponent<typeof LiveEstudio.defaultState> 
 
   editar({ por = [], tirar = [] }: { por?: Nota[]; tirar?: string[] }) {
     if (!Array.isArray(por) || !Array.isArray(tirar)) return
-    if (!this.sala.editar(por, tirar)) throw new LiveError('CHEIA', `A música chegou a ${LIMITES.notas} notas.`)
+    if (!this.sala.editar(por, tirar)) throw new LiveError('NOTAS', `A música chegou a ${LIMITES.notas} notas.`)
   }
 
   ajustar(dados: Partial<Dados>) {

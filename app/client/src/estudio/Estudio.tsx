@@ -12,7 +12,7 @@ import { useSom } from './useSom'
 
 export function Estudio({ textos }: { textos: Textos }) {
   const t = useMemo((): Traduzir => createT(textos), [textos])
-  const sala = useSala()
+  const sala = useSala(textos)
   const [solos, setSolos] = useState<ReadonlySet<string>>(new Set())
   const [metronomo, setMetronomo] = useState(false)
   const [grade, setGrade] = useState(12)

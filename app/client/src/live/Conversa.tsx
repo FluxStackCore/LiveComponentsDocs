@@ -39,7 +39,9 @@ export function Conversa({ textos }: { textos: TextsOf<'demos'> }) {
     live.digitando().catch(() => {})
   }
 
-  const nomeDe = ({ nome, me }: { nome?: string; me: boolean }) => (me ? t('voce', { nome: nome ?? '…' }) : (nome ?? '…'))
+  // O servidor dá um nome só para todos, "Pessoa 7"; cada tela o mostra no seu idioma.
+  const traduzir = (nome = '…') => nome.replace(/^Pessoa(?= \d)/, t('pessoa'))
+  const nomeDe = ({ nome, me }: { nome?: string; me: boolean }) => (me ? t('voce', { nome: traduzir(nome) }) : traduzir(nome))
 
   return (
     <div className="conversa">
@@ -55,7 +57,7 @@ export function Conversa({ textos }: { textos: TextsOf<'demos'> }) {
       <ul aria-live="polite">
         {mensagens.map((mensagem) => (
           <li key={mensagem.id}>
-            <strong>{mensagem.quem}</strong> {mensagem.texto}
+            <strong>{traduzir(mensagem.quem)}</strong> {mensagem.texto}
           </li>
         ))}
         {mensagens.length === 0 && <li>{t('conversaVazia')}</li>}
@@ -65,7 +67,7 @@ export function Conversa({ textos }: { textos: TextsOf<'demos'> }) {
           value={texto}
           onChange={({ target }) => escrever(target.value)}
           aria-label={t('mensagem')}
-          placeholder={quem ? t('escrevaComo', { quem }) : t('conectando')}
+          placeholder={quem ? t('escrevaComo', { quem: traduzir(quem) }) : t('conectando')}
           maxLength={200}
         />
         <button type="submit" className="botao" disabled={!live.$ready}>

@@ -17,7 +17,10 @@ import {
   type Transporte,
   type Trecho,
 } from '@shared/estudio/musica'
+import { isLiveError } from '@fluxstack/live-client'
+import { createT } from '../framework/translate'
 import { liveErrorOf } from '../lib/live-errors'
+import type { Textos } from './pecas'
 import { useAtual } from './useAtual'
 
 const CODIGO = /^([a-z0-9]{12}|aberta)$/
@@ -96,7 +99,16 @@ interface Passo {
   tirar: string[]
 }
 
-export function useSala() {
+const RECUSAS = ['FORA', 'CODIGO', 'CHEIA', 'NOTAS', 'VAZIA', 'FAIXAS', 'CALMA'] as const
+
+/** O servidor escreve as recusas dele em português; a tela as mostra no idioma dela, pelo código. */
+function frase(erro: unknown, textos: Textos): string {
+  const recusa = RECUSAS.find((codigo) => isLiveError(erro, codigo))
+  if (!recusa) return liveErrorOf(erro, textos.lang)
+  return createT(textos)(`erro_${recusa}`, { notas: LIMITES.notas, faixas: LIMITES.faixas })
+}
+
+export function useSala(textos: Textos) {
   const live = Live.use(LiveEstudio, { persistState: false })
   const vivo = useAtual(live)
   const { codigo, estudio } = live.$state
@@ -108,10 +120,10 @@ export function useSala() {
 
   const tentar = useCallback(<T>(acao: Promise<T>): Promise<T | undefined> => {
     return acao.catch((erro: unknown) => {
-      setAviso(liveErrorOf(erro))
+      setAviso(frase(erro, textos))
       return undefined
     })
-  }, [])
+  }, [textos])
 
   useEffect(() => {
     if (!aviso) return
@@ -126,7 +138,7 @@ export function useSala() {
       await vivo.current.entrar({ codigo: alvo, ...eu })
     } catch (erro) {
       setCheia(true)
-      setAviso(liveErrorOf(erro))
+      setAviso(frase(erro, textos))
       return
     }
     setCheia(false)
@@ -135,7 +147,7 @@ export function useSala() {
     window.history.replaceState(window.history.state, '', endereco)
     const copia = lerCopia(alvo)
     if (copia) void vivo.current.abrir({ musica: copia, seIntacta: true }).catch(() => {})
-  }, [])
+  }, [textos])
 
   // Ao abrir, e também depois de uma queda: o componente volta do zero, sem sala.
   useEffect(() => {

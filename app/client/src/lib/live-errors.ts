@@ -2,6 +2,7 @@ import { isLiveError } from '@fluxstack/live-client'
 
 /**
  * O `@fluxstack/live` escreve os erros dele em inglês. Para a tela, use a frase daqui, escolhida pelo código.
+ * Numa tela em inglês (`lang: 'en'`), vale a frase dele.
  * O texto de um erro seu (`throw new Error('Sala cheia')` numa action, ou um `LiveError` com código próprio) é mantido.
  */
 const TEXTS: Record<string, string> = {
@@ -28,12 +29,13 @@ const TEXTS: Record<string, string> = {
 const UNKNOWN = 'Algo deu errado. Tente de novo.'
 
 /** A frase para `$errorCode` e `$error` de um Live Component. */
-export function liveErrorText(code: string | null | undefined, message?: string | null): string {
+export function liveErrorText(code: string | null | undefined, message?: string | null, lang = 'pt-BR'): string {
+  if (lang === 'en') return message || 'Something went wrong. Try again.'
   return (code && TEXTS[code]) || message || UNKNOWN
 }
 
 /** A frase para o erro de uma action: `catch (error) { alert(liveErrorOf(error)) }`. */
-export function liveErrorOf(error: unknown): string {
-  if (isLiveError(error)) return liveErrorText(error.code, error.message)
-  return (error instanceof Error && error.message) || UNKNOWN
+export function liveErrorOf(error: unknown, lang = 'pt-BR'): string {
+  if (isLiveError(error)) return liveErrorText(error.code, error.message, lang)
+  return liveErrorText(null, error instanceof Error ? error.message : null, lang)
 }
