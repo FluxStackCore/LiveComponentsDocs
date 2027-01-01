@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Live } from '@/core/client'
 import { LiveConversa } from '@server/live/LiveConversa'
+import type { ConversaRoom } from '@server/live/rooms/ConversaRoom'
 import { createT } from '../framework/translate'
 import type { TextsOf } from '../messages'
 
@@ -9,8 +10,10 @@ export function Conversa({ textos }: { textos: TextsOf<'demos'> }) {
   const t = createT(textos)
   const live = Live.use(LiveConversa, { persistState: false })
   const { codigo, quem, mensagens } = live.$state
+  const pessoas = live.$room<ConversaRoom>(`conversa:${codigo}`).presence
   const [texto, setTexto] = useState('')
   const convidado = useRef(false)
+  const avisado = useRef(0)
 
   // Quem abriu pelo convite (?conversa=...) entra na conversa de quem convidou.
   useEffect(() => {
@@ -28,8 +31,27 @@ export function Conversa({ textos }: { textos: TextsOf<'demos'> }) {
     )
   }
 
+  function escrever(novo: string) {
+    setTexto(novo)
+    // A cada dois segundos basta: o servidor espera quatro antes de dizer que parou.
+    if (!live.$ready || Date.now() - avisado.current < 2000) return
+    avisado.current = Date.now()
+    live.digitando().catch(() => {})
+  }
+
+  const nomeDe = ({ nome, me }: { nome?: string; me: boolean }) => (me ? t('voce', { nome: nome ?? '…' }) : (nome ?? '…'))
+
   return (
     <div className="conversa">
+      <p className="conversa-gente">
+        {t('naSala')}{' '}
+        {pessoas.map((pessoa) => (
+          <span key={pessoa.id} data-digitando={(pessoa.digitando && !pessoa.me) || undefined}>
+            {nomeDe(pessoa)}
+            {pessoa.digitando && !pessoa.me && <em> {t('digitando')}</em>}
+          </span>
+        ))}
+      </p>
       <ul aria-live="polite">
         {mensagens.map((mensagem) => (
           <li key={mensagem.id}>
@@ -41,7 +63,7 @@ export function Conversa({ textos }: { textos: TextsOf<'demos'> }) {
       <form onSubmit={enviar}>
         <input
           value={texto}
-          onChange={({ target }) => setTexto(target.value)}
+          onChange={({ target }) => escrever(target.value)}
           aria-label={t('mensagem')}
           placeholder={quem ? t('escrevaComo', { quem }) : t('conectando')}
           maxLength={200}

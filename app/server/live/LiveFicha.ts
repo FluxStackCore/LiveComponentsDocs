@@ -2,8 +2,8 @@ import { LiveComponent } from '@core/types/types'
 
 export class LiveFicha extends LiveComponent<typeof LiveFicha.defaultState> {
   static componentName = 'LiveFicha'
-  static publicActions = ['setValue'] as const // o $field usa esta ação
-  static updatableFields = ['nome'] as const
+  static publicActions = [] as const
+  static updatableFields = ['nome'] as const // o $field só grava o que está aqui
   static defaultState = { nome: '' }
 
   protected override onStateChange({ nome }: Partial<typeof LiveFicha.defaultState>) {

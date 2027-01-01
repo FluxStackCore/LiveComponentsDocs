@@ -649,6 +649,10 @@ button:disabled {
   margin-bottom: 1.25rem;
   font-size: 1.15rem;
 }
+.abertura .versao {
+  margin-bottom: 0;
+  font-size: 1rem;
+}
 .inicio > .palco {
   margin-top: 2.75rem;
 }
@@ -869,6 +873,25 @@ button:disabled {
 .ficha progress {
   accent-color: var(--acento);
 }
+.conversa-gente {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  margin: 0;
+  padding: 0.6rem 1rem;
+  border-bottom: 1px solid var(--risco);
+  font-size: 0.875rem;
+  color: var(--tinta-2);
+}
+
+.conversa-gente span {
+  color: var(--tinta);
+}
+
+.conversa-gente em {
+  color: var(--acento);
+}
+
 .conversa ul {
   height: 12rem;
   margin: 0;

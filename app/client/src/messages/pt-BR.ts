@@ -51,12 +51,13 @@ export default {
     sobreReferencia: 'Todas as opções, para consultar.',
   },
   inicio: {
-    tituloPagina: 'FluxStack: páginas, API e tempo real num projeto só',
+    tituloPagina: 'FluxStack: do create ao site no ar, com tempo real',
     descricao:
-      'Framework TypeScript para Bun. Escreva uma classe no servidor e use na tela como um hook: todo mundo vê a mudança na hora.',
+      'Framework TypeScript para Bun. Do create ao site no ar com login, banco e tempo real já prontos, num projeto só.',
     titulo: 'Escreva uma classe no servidor. A tela de todo mundo acompanha.',
     texto:
-      'FluxStack é um framework TypeScript para Bun. Páginas, API e tempo real num projeto só, numa porta só, com os tipos indo do servidor até o botão.',
+      'FluxStack é um framework TypeScript para Bun: páginas, API e tempo real num projeto só. Ele leva você do create ao site no ar com login, banco e publicação já prontos.',
+    versao: 'Versão {versao}: o que há de novo',
     comecar: 'Comece aqui',
     tutorial: 'Fazer o tutorial',
     rodaTitulo: 'A roda',
@@ -72,18 +73,19 @@ export default {
     vemTitulo: 'O que já vem',
     paginas: 'Páginas no servidor',
     paginasTexto:
-      'Um arquivo por endereço, com React Server Components. Ficam em cache até você avisar que o dado mudou.',
+      'Um arquivo por endereço, com React Server Components. Ficam em cache até você avisar que o dado mudou, e só o pedaço de cada pessoa é montado na hora.',
     formularios: 'Formulários sem rota',
     formulariosTexto:
       'Server Actions com validação e proteção contra envio forjado. Funcionam antes de o JavaScript carregar.',
     api: 'API com tipos',
-    apiTexto: 'Rotas Elysia conferidas por schema, cliente tipado sem gerar código e documentação em /swagger.',
+    apiTexto: 'Rotas Elysia conferidas por schema, cliente tipado sem gerar código e documentação em /swagger no desenvolvimento.',
     contas: 'Contas e banco',
-    contasTexto: 'Login pronto e SQLite sem instalar nada. Quem entra no site já está logado no tempo real.',
+    contasTexto: 'Entrar, “esqueci a senha” e confirmar e-mail, com as telas prontas. SQLite sem instalar nada, ou Postgres, com migrações.',
     fundo: 'Trabalho em segundo plano',
-    fundoTexto: 'Fila com novas tentativas e hora marcada, no mesmo processo. Com SQLite, volta depois de uma queda.',
-    producao: 'Pronto para produção',
-    producaoTexto: 'Métricas, id em cada pedido, desligamento em ordem e um Dockerfile gerado pelo build.',
+    fundoTexto: 'Fila com novas tentativas e hora marcada, no mesmo processo. Com banco, volta depois de uma queda.',
+    producao: 'Publicar sem susto',
+    producaoTexto:
+      'Um Dockerfile já no projeto, para publicar direto do Git. Troca de versão sem perder pedidos, métricas e id em cada pedido.',
     escolhaTitulo: 'É para o seu projeto?',
     sim: 'Combina',
     simTexto:
@@ -128,6 +130,9 @@ export default {
     conversaVazia: 'Ninguém falou nada ainda. Esta conversa é só sua até você convidar alguém.',
     mensagem: 'Mensagem',
     escrevaComo: 'Escreva como {quem}',
+    naSala: 'Na sala:',
+    voce: '{nome} (você)',
+    digitando: 'está digitando…',
     enviar: 'Enviar',
     convidar: 'Abrir como convidado',
     escolhaImagem: 'Imagem de até 2 MB',

@@ -55,12 +55,13 @@ export default {
     sobreReferencia: 'Every option, to look things up.',
   },
   inicio: {
-    tituloPagina: 'FluxStack: pages, API and real time in one project',
+    tituloPagina: 'FluxStack: from create to a live site, with real time',
     descricao:
-      'A TypeScript framework for Bun. Write a class on the server and use it like a hook on the screen: everyone sees the change at once.',
+      'A TypeScript framework for Bun. From create to a live site with login, database and real time already in place, in one project.',
     titulo: 'Write a class on the server. Every screen keeps up.',
     texto:
-      'FluxStack is a TypeScript framework for Bun. Pages, API and real time in one project, on one port, with types that travel from the server to the button.',
+      'FluxStack is a TypeScript framework for Bun: pages, API and real time in one project. It takes you from create to a live site with login, database and deployment already in place.',
+    versao: 'Version {versao}: what is new',
     comecar: 'Start here',
     tutorial: 'Take the tutorial',
     rodaTitulo: 'The roda',
@@ -78,19 +79,20 @@ export default {
     vemTitulo: 'What comes with it',
     paginas: 'Server-rendered pages',
     paginasTexto:
-      'One file per address, with React Server Components. They stay cached until you say the data changed.',
+      'One file per address, with React Server Components. They stay cached until you say the data changed, and only the part of each person is rendered on the spot.',
     formularios: 'Forms without a route',
     formulariosTexto: 'Server Actions with validation and forgery protection. They work before JavaScript loads.',
     api: 'A typed API',
     apiTexto:
-      'Elysia routes checked by schema, a typed client with no code generation, and documentation at /swagger.',
+      'Elysia routes checked by schema, a typed client with no code generation, and documentation at /swagger in development.',
     contas: 'Accounts and database',
     contasTexto:
-      'Login included, and SQLite with nothing to install. Whoever signs in to the site is signed in to real time too.',
+      'Sign in, forgot password and e-mail confirmation, screens included. SQLite with nothing to install, or Postgres, with migrations.',
     fundo: 'Background work',
-    fundoTexto: 'A queue with retries and schedules, in the same process. With SQLite it survives a crash.',
-    producao: 'Ready for production',
-    producaoTexto: 'Metrics, an id on every request, orderly shutdown and a Dockerfile written by the build.',
+    fundoTexto: 'A queue with retries and schedules, in the same process. With a database it survives a crash.',
+    producao: 'Deploy without fear',
+    producaoTexto:
+      'A Dockerfile already in the project, to deploy straight from Git. New versions without lost requests, metrics and an id on every request.',
     escolhaTitulo: 'Is it for your project?',
     sim: 'A good match',
     simTexto:
@@ -135,6 +137,9 @@ export default {
     conversaVazia: 'Nobody said anything yet. This conversation is yours alone until you invite someone.',
     mensagem: 'Message',
     escrevaComo: 'Write as {quem}',
+    naSala: 'In the room:',
+    voce: '{nome} (you)',
+    digitando: 'is typing…',
     enviar: 'Send',
     convidar: 'Open as a guest',
     escolhaImagem: 'Image up to 2 MB',

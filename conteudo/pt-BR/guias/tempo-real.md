@@ -6,7 +6,7 @@ descricao: Live Components na prática: um contador, um relógio que anda no ser
 Um Live Component tem duas metades: uma classe em `app/server/live/`, com o estado e as ações, e uma tela em `app/client/src/live/`, que a usa. Para começar das duas já prontas:
 
 ```bash sozinho
-bun run make:component Placar
+bun run make:live Placar
 ```
 
 ## Estado e ações
@@ -64,6 +64,41 @@ Desligue os botões enquanto `$ready` for `false`. Uma ação chamada antes de o
 | Um estado só, para todo mundo | `static singleton = true`, como na [página inicial](/) |
 | Um estado por conversa, partida ou documento | Uma [sala](/docs/guias/salas) |
 
+## Listas
+
+Dê um `id` a cada item, e troque a lista inteira, como sempre:
+
+```ts app/server/live/LiveRecados.ts
+import { LiveComponent } from '@core/types/types'
+
+interface Recado {
+  id: string
+  texto: string
+}
+
+export class LiveRecados extends LiveComponent<typeof LiveRecados.defaultState> {
+  static componentName = 'LiveRecados'
+  static publicActions = ['guardar', 'apagar'] as const
+  static updatableFields = [] as const
+  static defaultState = { recados: [] as Recado[] }
+
+  guardar({ texto }: { texto: string }) {
+    const recado = { id: crypto.randomUUID(), texto: String(texto).slice(0, 200) }
+    this.state.recados = [...this.state.recados, recado].slice(-100) // só o recado novo viaja
+  }
+
+  apagar({ id }: { id: string }) {
+    this.state.recados = this.state.recados.filter((recado) => recado.id !== id) // só o id viaja
+  }
+}
+```
+
+O framework compara as duas listas e manda só a diferença. Com mil mensagens, acrescentar uma custa cerca de 200 bytes, em vez de 94 KB. Na tela, os itens que não mudaram continuam sendo os mesmos objetos.
+
+Vai inteira, como antes, a lista cujos itens não têm `id`, a que está **dentro** de um objeto (`state.quadro.cartoes`), a do estado de uma sala e a que mudou mais da metade.
+
+`push` não avisa ninguém: é a atribuição que avisa.
+
 ## O servidor também começa a conversa
 
 Nada impede a classe de mudar o estado sozinha: por um relógio, um webhook ou outro componente.
@@ -107,8 +142,8 @@ import { LiveComponent } from '@core/types/types'
 
 export class LiveFicha extends LiveComponent<typeof LiveFicha.defaultState> {
   static componentName = 'LiveFicha'
-  static publicActions = ['setValue'] as const // o $field usa esta ação
-  static updatableFields = ['nome'] as const
+  static publicActions = [] as const
+  static updatableFields = ['nome'] as const // o $field só grava o que está aqui
   static defaultState = { nome: '' }
 
   protected override onStateChange({ nome }: Partial<typeof LiveFicha.defaultState>) {
@@ -138,7 +173,7 @@ export function Ficha() {
 Escreva com espaços sobrando e saia do campo: quem limpa é o servidor. Para mandar enquanto a pessoa digita, use `{ syncOn: 'change', debounce: 300 }`.
 
 > [!ATENCAO]
-> `setValue` em `publicActions` deixa o navegador gravar campos direto. Sempre limite com `updatableFields`.
+> Sem o campo em `updatableFields`, o texto digitado **não chega ao servidor**. Nenhum teste de tipo acusa. No desenvolvimento, a tela e o terminal mostram a linha a escrever. Foi a mudança da 1.26 que mais afeta quem [atualiza](/docs/guias/atualizar#para-a-1-26).
 
 ## Erros
 
@@ -214,5 +249,13 @@ export default function AoVivo() {
 
 O HTML já sai com o estado inicial, então a tela não começa vazia. A conexão é uma só, e continua entre as páginas. Quem não passa por uma página com Live não baixa o cliente.
 
-> [!NOTA]
-> Criou uma classe nova em `app/server/live/`? Reinicie o `bun run dev`.
+## O valor de agora, já no primeiro HTML
+
+O estado inicial é o `defaultState`: quem abre vê `0` e, um instante depois, `42`. Para o `42` já vir no HTML:
+
+- **O valor está no banco?** Leia na página e passe em `initialState`, com o campo em `mountFields`. É o que o [tutorial](/docs/tutorial/5-tempo-real) faz.
+- **Só existe na memória de um `singleton`?** `await liveState(SuaClasse)`, de `@server/page`, lê o estado atual. Só há o que ler enquanto alguém está conectado.
+
+## Responder antes do servidor
+
+Para mostrar o resultado do clique na hora, use o `useOptimistic` do próprio React sobre `Live.use`. Se o servidor recusar, a tela volta sozinha. A [receita](https://github.com/FluxStackCore/FluxStack/blob/main/LLMD/resources/live-components.md#optimistic-updates) está no repositório.

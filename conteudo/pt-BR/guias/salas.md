@@ -1,6 +1,6 @@
 ---
 titulo: Salas
-descricao: Juntar quem está no mesmo lugar: cursores, chat, partida, documento.
+descricao: Juntar quem está no mesmo lugar, e saber quem está lá: cursores, chat, partida, documento.
 ---
 
 Uma **sala** junta componentes que se interessam pela mesma coisa. Tem estado próprio, métodos, e decide quem entra.
@@ -131,10 +131,16 @@ export interface Mensagem {
   texto: string
 }
 
+interface Pessoa {
+  nome: string
+  digitando: boolean
+}
+
 const GUARDADAS = 50
 
-export class ConversaRoom extends LiveRoom<{ mensagens: Mensagem[] }, { proxima: number }, { nova: Mensagem }> {
+export class ConversaRoom extends LiveRoom<{ mensagens: Mensagem[] }, { proxima: number }, { nova: Mensagem }, Pessoa> {
   static roomName = 'conversa'
+  static presence = true // guarda quem está na sala
   static defaultState = { mensagens: [] as Mensagem[] }
   static defaultMeta = { proxima: 1 }
   static $options = { maxMembers: 20 }
@@ -151,6 +157,77 @@ O componente que a usa está [no repositório deste site](https://github.com/Flu
 
 > [!ATENCAO]
 > Um chat aberto a desconhecidos precisa de mais que isto: login, denúncia e alguém para moderar. Limite sempre o tamanho do texto e a frequência.
+
+## Quem está na sala
+
+Na conversa acima, abra o convite em outra janela e escreva: os nomes e o "está digitando" vêm da **presença**. Basta `static presence = true` na sala. O quarto tipo de `LiveRoom` diz o que cada pessoa mostra às outras.
+
+No componente, escreva quem é a pessoa depois de entrar:
+
+```ts app/server/live/LiveReuniao.ts
+import { LiveComponent } from '@core/types/types'
+import { ConversaRoom } from './rooms/ConversaRoom'
+
+export class LiveReuniao extends LiveComponent<typeof LiveReuniao.defaultState> {
+  static componentName = 'LiveReuniao'
+  static publicActions = ['digitando'] as const
+  static updatableFields = [] as const
+  static mountFields = ['codigo'] as const
+  static defaultState = { codigo: '' }
+
+  private pausa?: ReturnType<typeof setTimeout>
+
+  protected override async onMount() {
+    const sala = this.$room(ConversaRoom, this.state.codigo)
+    const { rejected } = await sala.join()
+    if (!rejected) sala.presence.set({ nome: String(this.$auth.session?.name ?? 'Visitante') })
+  }
+
+  digitando() {
+    const { presence } = this.$room(ConversaRoom, this.state.codigo)
+    presence.set({ digitando: true })
+    clearTimeout(this.pausa)
+    this.pausa = setTimeout(() => presence.set({ digitando: false }), 4000)
+  }
+
+  protected override onDestroy() {
+    clearTimeout(this.pausa)
+  }
+}
+```
+
+Na tela, a lista se atualiza sozinha quando alguém entra, sai ou muda:
+
+```tsx app/client/src/live/Reuniao.tsx
+'use client'
+import { Live } from '@/core/client'
+import { LiveReuniao } from '@server/live/LiveReuniao'
+import type { ConversaRoom } from '@server/live/rooms/ConversaRoom'
+
+export function Reuniao({ codigo }: { codigo: string }) {
+  const live = Live.use(LiveReuniao, { initialState: { codigo } })
+  const pessoas = live.$room<ConversaRoom>(`conversa:${codigo}`).presence
+  return (
+    <div>
+      <ul>
+        {pessoas.map(({ id, nome, digitando, me }) => (
+          <li key={id}>
+            {nome} {me ? '(você)' : digitando && 'está digitando…'}
+          </li>
+        ))}
+      </ul>
+      <input aria-label="Mensagem" disabled={!live.$ready} onChange={() => void live.digitando()} />
+    </div>
+  )
+}
+```
+
+O nome da sala na tela é `roomName:id`, como `conversa:abc`.
+
+- **É uma entrada por pessoa**, e não por aba: quem entrou na conta e tem três abas aparece uma vez, com `tabs: 3`. Sem login, cada aba é uma pessoa.
+- **Uma queda de até 5 segundos** não aparece para ninguém. Mude com `static presence = { graceMs: 10_000 }`.
+- **Só quem está na sala recebe a lista**, mas recebe tudo. Não ponha e-mail ali. São até 2 KB por pessoa.
+- **Nada é guardado.** Saiu, some. O que uma aba escreveu vai embora com ela.
 
 ## Quem recebe um aviso
 
@@ -189,4 +266,4 @@ No componente: `const { rejected } = await this.$room(ReuniaoRoom, id).join(senh
 
 - O estado da sala some quando ela esvazia por alguns minutos ou o servidor reinicia. Grave o que importa.
 - Depois de uma queda, o componente entra de novo sozinho **se** o `join` estiver em `onMount`.
-- Conte pessoas na sala, em `onJoin` e `onLeave`, e nunca no componente: cada aba tem o seu.
+- Para contar pessoas, use a [presença](#quem-esta-na-sala). Contar entradas em `onJoin` conta abas.
