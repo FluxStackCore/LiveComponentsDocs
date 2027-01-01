@@ -4,7 +4,7 @@
 # são elas que mantêm as telas abertas numa troca de versão.
 services:
   docs:
-    image: azx0025/fluxstack-docs:1.26.0
+    image: azx0025/fluxstack-docs:1.27.0
     container_name: fluxstack-docs
     restart: always
     environment:
