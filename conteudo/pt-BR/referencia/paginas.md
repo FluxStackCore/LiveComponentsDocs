@@ -33,6 +33,8 @@ Valem para a pasta onde estão e as de dentro.
 | `_error.tsx` | `{ error, reset, lang }` | Num erro. Precisa de `'use client'` |
 | `_not-found.tsx` | `{ params }` | `notFound()`, ou endereço que não existe |
 
+O `_layout.tsx` também pode exportar `title`, `description` e `metadata`, que valem para as páginas de dentro. O da raiz de `pages/` aceita ainda `document`, com os atributos do `<html>` e do `<body>`. Veja [O cabeçalho do site](/docs/guias/paginas#o-cabecalho-do-site).
+
 ## O que a página exporta
 
 | Nome | O que é |
@@ -51,12 +53,13 @@ Um nome quase certo, como `titel`, gera um aviso no terminal.
 
 | Campo | Uso |
 | --- | --- |
-| `title`, `description` | Título e descrição |
+| `title`, `description` | Título e descrição. Num `_layout.tsx`, o título pode ser `{ template: '%s \| Loja', default: 'Loja' }` |
 | `canonical` | O endereço oficial da página |
 | `openGraph` | `{ title, description, url, image, type, siteName, locale }`, para redes sociais |
 | `twitter` | `{ card, site, creator }`, se for diferente |
 | `robots` | `'noindex'` tira dos buscadores e do sitemap |
 | `lang` | Idioma, se for diferente do resto do site |
+| `icons`, `manifest`, `themeColor` | Ícones, instalação no celular e cor da barra. Sem `icons`, vale `/favicon.svg` |
 
 Com `APP_URL` definido, os caminhos viram endereços completos.
 
@@ -66,23 +69,27 @@ Com `APP_URL` definido, os caminhos viram endereços completos.
 | --- | --- | --- |
 | `notFound()` | `framework/control-flow` | Responde 404 |
 | `redirect(url, status?)` | `framework/control-flow` | Manda para outro endereço: 307, ou 308 se for para sempre |
-| `currentUser()` | `@server/page` | Quem entrou, ou `null`. Só com `cache = false` |
-| `pageRequest()` | `@server/page` | `{ url, searchParams, cookies, headers, ip }`. Só com `cache = false` |
-| `navigate(url, { replace? })` | `framework/navigation` | Troca de página, no navegador |
+| `currentUser()` | `@server/page` | Quem entrou, ou `null`. Só com `cache = false`, ou dentro de [`personal`](/docs/guias/parte-pessoal) |
+| `pageRequest()` | `@server/page` | `{ url, searchParams, cookies, headers, ip }`. Idem |
+| `liveState(Classe)` | `@server/page` | O estado atual de um Live Component `singleton` |
+| `navigate(url, { replace?, scroll? })` | `framework/navigation` | Troca de página, no navegador |
 | `refresh()` | `framework/navigation` | Busca a página atual de novo |
+| `usePathname()`, `useParams()`, `useSearchParams()` | `framework/address` | Onde a pessoa está |
+| `useNavigating()`, `useLinkStatus()` | `framework/address` | Para onde ela está indo |
 
 ## Componentes
 
 | Componente | Propriedades |
 | --- | --- |
-| `<RscLink>` | `href`, `className`, `prefetch`, `external` e as `aria-*` |
+| `<RscLink>` | `href`, `prefetch`, `replace`, `scroll`, `external` e as de `<a>` |
 | `<LivePage>` | `title`, `description`, `params`, `ssr` |
 | `<Image>` | `src`, `alt`, `width`, `height`, `priority`, `sizes` e as de `<img>` |
+| `<Script>` | `src`, ou `id` com código dentro; `strategy`, `onReady`, `onLoad`, `onError` |
 | `<LiveConnection>` | Só `children`. Para usar `Live.use` fora de `<LivePage>` |
 
 ## Tipos
 
-De `framework/routes`: `PageProps<'produto/[id]'>`, `RouteParams<'produto/[id]'>`, `LayoutProps`, `ErrorPageProps` e `Metadata`. O texto é o caminho do arquivo, e o TypeScript confere os nomes.
+De `framework/routes`: `PageProps<'produto/[id]'>`, `RouteParams<'produto/[id]'>`, `LayoutProps`, `ErrorPageProps`, `PageDocument` e `Metadata`. O texto é o caminho do arquivo, e o TypeScript confere os nomes.
 
 ## sitemap.xml e robots.txt
 

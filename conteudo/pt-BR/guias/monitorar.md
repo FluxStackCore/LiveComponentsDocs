@@ -51,4 +51,21 @@ Rota, página ou ação que passe de um segundo vai para o log, no máximo uma v
 
 ## Saúde
 
-`GET /api/health` responde 200 com a versão e o tempo no ar. Aponte para ela o seu monitor.
+São duas perguntas diferentes:
+
+| Rota | Responde | Quem usa |
+| --- | --- | --- |
+| `/api/health` | O processo está vivo. Traz a versão e o tempo no ar | O seu monitor |
+| `/api/ready` | Ele consegue atender: 503 se uma conferência falhar, ou se está desligando | A plataforma, antes de mandar visitas |
+
+Com banco, a conferência dele já vem ligada. Para outra, em `app/server/index.ts`:
+
+```ts app/server/index.ts mudar
+ ready.check('banco', () => db().query('SELECT 1').get())
++ready.check('estoque', async () => {
++  const resposta = await fetch('https://estoque.exemplo.com/ping')
++  if (!resposta.ok) throw new Error(`estoque respondeu ${resposta.status}`)
++})
+```
+
+Registre só o indispensável. Com um servidor só, uma conferência que falha tira o site inteiro do ar. O serviço de e-mail fora do ar não impede ninguém de navegar.

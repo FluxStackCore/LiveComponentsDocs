@@ -3,21 +3,22 @@ titulo: Limites conhecidos
 descricao: O que o FluxStack não faz, ou ainda não foi testado. Leia antes de escolher.
 ---
 
-Todo framework tem limites. Estes são os nossos na versão 1.25.0.
+Todo framework tem limites. Estes são os nossos na versão 1.26.0.
 
 ## Um servidor
 
 **O suportado é um processo.** Os componentes de tempo real, as salas e a fila de tarefas moram na memória dele.
 
 - **Salas não atravessam servidores.** Duas pessoas em réplicas diferentes não se veem.
-- **O pacote do Redis (`@fluxstack/live-redis`) é experimental.** Ele divide componentes `singleton`, mas não salas, e não foi testado em produção. Não conte com ele.
-- **Um deploy derruba as conexões por alguns segundos.** O navegador volta sozinho, mas o que só estava na memória se perde.
+- **Com [Postgres](/docs/guias/postgres), vários servidores dividem contas, sessões e tarefas.** O tempo real e o cache na memória continuam sendo de cada um.
+- **O pacote do Redis (`@fluxstack/live-redis`) é experimental.** Ele divide componentes `singleton` e a lista de quem está na sala, mas não as mensagens nem o estado das salas, e não foi testado em produção. Não conte com ele.
+- **Um deploy derruba as conexões por alguns segundos.** O navegador volta sozinho, mas o que só estava na memória se perde. Veja [Trocar de versão](/docs/guias/trocar-de-versao).
 
 Um processo aguenta muita coisa, e dá para crescer trocando por uma máquina maior. Se você já sabe que vai precisar de várias, escolha outra ferramenta para o tempo real.
 
 ## O que se perde ao reiniciar
 
-| O quê | Sem banco | Com `--db sqlite` |
+| O quê | Sem banco | Com `--db sqlite` ou `--db postgres` |
 | --- | --- | --- |
 | Contas e sessões | Perde | Fica |
 | Tarefas na fila | Perde | Fica |
@@ -30,9 +31,20 @@ O servidor não roda no Node.js. Se for o seu caso, os Live Components [funciona
 
 ## Páginas
 
-- **O cabeçalho do site fica dentro de `framework/`.** Para trocar a barra de navegação, você edita `app/client/src/framework/RscNav.tsx`. Funciona, mas esse arquivo também muda nas atualizações.
 - **Só modo RSC ou SPA para o projeto inteiro.** Não dá para misturar por página.
 - **As imagens são convertidas no build.** Uma foto enviada por alguém sai como chegou.
+- **Não há rotas paralelas nem interceptadas.** Um modal é um componente de tela.
+- **Bibliotecas que importam `next/*` não rodam.** Procure a versão delas para React puro.
+
+## Contas
+
+- **Sem dois fatores, chaves de acesso (passkeys) e SSO.** Entrar com Google e GitHub tem um guia, mas não vem ligado.
+- **Com o cadastro aberto, dá para descobrir se um e-mail tem conta.** [O motivo e a saída](/docs/guias/contas#fechar-o-cadastro).
+
+## Banco
+
+- **Não há ORM**, nem como desfazer uma migração: o conserto é outro arquivo.
+- **O banco se escolhe ao criar o projeto.** Passar de SQLite para Postgres depois é trabalho seu.
 
 ## Tempo real
 

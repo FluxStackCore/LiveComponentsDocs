@@ -1,6 +1,6 @@
 ---
-titulo: Imagens e fontes
-descricao: Imagens do tamanho certo para cada tela, e fontes servidas pelo próprio site.
+titulo: Imagens, fontes e scripts
+descricao: Imagens do tamanho certo, fontes do próprio site e scripts de outros que carregam na hora certa.
 ---
 
 ## Imagens do projeto
@@ -55,3 +55,31 @@ bun add @fontsource-variable/archivo
 ```
 
 O navegador baixa só o conjunto de letras que a página usa. Reinicie o `bun run dev` depois de instalar.
+
+## Scripts de terceiros
+
+Medidor de visitas, chat, mapa. Um `<script>` com código dentro, escrito na página, só roda na **primeira** visita: quem chega por um link não o executa. `<Script>` roda nos dois casos, uma vez só:
+
+```tsx app/client/src/pages/fale-com-a-gente.tsx
+import { Script } from '../framework/Script'
+
+export const title = 'Fale com a gente'
+
+export default function FaleComAGente() {
+  return (
+    <div className="p-10 text-white">
+      <h1>Fale com a gente</h1>
+      <Script id="fila-do-chat">{`window.filaDoChat = window.filaDoChat || []`}</Script>
+      <Script src="https://exemplo.com/chat.js" strategy="lazy" data-conta="42" />
+    </div>
+  )
+}
+```
+
+- `strategy="lazy"` espera o navegador ficar parado. Bom para o que ninguém está esperando.
+- `onReady`, `onLoad` e `onError` avisam o que aconteceu. Como todo evento, só num arquivo `'use client'`.
+- Com código dentro, o `id` é obrigatório. Nunca monte esse texto com algo que veio de quem visita.
+
+Para valer no site inteiro, ponha em `pages/_layout.tsx`.
+
+Se você ligou a [política de conteúdo](/docs/guias/publicar#cabecalhos-de-seguranca), acrescente a ela o endereço do serviço.

@@ -3,16 +3,16 @@ titulo: Login e permissões
 descricao: Quem entrou, o que pode fazer, e como isso vale nas páginas, na API e no tempo real.
 ---
 
-O projeto já vem com contas: criar, entrar e sair, na página `/entrar` e nas rotas `/api/auth`. Tentativas repetidas de senha são barradas.
+O projeto já vem com contas: criar, entrar e sair, na página `/entrar` e nas rotas `/api/auth`. Tentativas repetidas de senha são barradas. Recuperar o acesso, confirmar o e-mail e fechar o cadastro estão em [Contas completas](/docs/guias/contas).
 
-Por padrão as contas ficam na memória e somem ao reiniciar. Para guardá-las, crie o projeto com `--db sqlite`, ou veja [Banco de dados](/docs/guias/banco).
+Por padrão as contas ficam na memória e somem ao reiniciar. Para guardá-las, crie o projeto com [`--db sqlite` ou `--db postgres`](/docs/guias/banco).
 
 ## Saber quem entrou
 
 | Onde | Como |
 | --- | --- |
 | Server Action | `await currentUser()`, de `@server/auth/action` |
-| Página com `cache = false` | `await currentUser()`, de `@server/page` |
+| Página com `cache = false`, ou [parte pessoal](/docs/guias/parte-pessoal) | `await currentUser()`, de `@server/page` |
 | Rota da API | `.use(auth())`, de `@server/auth`, e depois `user` |
 | Live Component | `this.$auth.session` |
 | Tela no navegador | `useSessionUser()`, de `hooks/useSessionUser` |
@@ -89,24 +89,26 @@ export default async function Admin() {
 
 ## Dar um papel a alguém
 
-Com `--db sqlite`, o papel é a coluna `role` da tabela `users`. Mude com `setRole`, que também atualiza as telas que a pessoa tem abertas:
+O primeiro administrador sai de um comando: [`bun run cli make:admin`](/docs/guias/contas#o-primeiro-administrador).
 
-```ts scripts/virar-admin.ts
+Para outro papel, com banco, ele é a coluna `role` da tabela `users`. Mude com `setRole`, que também atualiza as telas que a pessoa tem abertas:
+
+```ts scripts/virar-moderador.ts
 import { db } from '@server/db'
 import { setRole } from '@server/db/accounts'
 
 const email = process.argv[2] ?? ''
 const conta = db().query<{ id: number }, [string]>('SELECT id FROM users WHERE email = ?').get(email)
 if (!conta) throw new Error(`Não há conta com o e-mail "${email}"`)
-await setRole(conta.id, 'admin')
-console.log(`${email} agora é admin`)
+await setRole(conta.id, 'moderador')
+console.log(`${email} agora é moderador`)
 ```
 
 ```bash sozinho
-bun scripts/virar-admin.ts ana@exemplo.com
+bun scripts/virar-moderador.ts ana@exemplo.com
 ```
 
-Rodando assim, fora do servidor, as telas abertas levam até um minuto para saber.
+Rodando assim, fora do servidor, as telas abertas levam até um minuto para saber. Quem perde o papel sai do componente protegido, e volta sozinho se o receber de novo.
 
 ## "Só o dono pode"
 

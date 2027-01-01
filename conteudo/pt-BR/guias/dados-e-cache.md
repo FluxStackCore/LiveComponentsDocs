@@ -32,7 +32,7 @@ export async function publicar(noticia: Noticia) {
 
 - `key` identifica a função. Os argumentos entram na conta: cada `slug` tem a sua cópia.
 - Com `tags`, a cópia vale até alguém chamar `revalidateTag`. Com `revalidate: 60`, vale 60 segundos.
-- Crie `cached` no topo do arquivo, e não dentro de uma função.
+- Crie `cached` no topo do arquivo, e não dentro de uma função. Dentro do render de uma pessoa, ele não guarda nada, e avisa no console.
 
 ## A página acompanha
 
@@ -57,6 +57,61 @@ export default async function Noticias() {
 ```
 
 Depois de `publicar()`, a próxima visita a `/noticias` já traz a nova. Use sempre o `await`: sem ele, a página pode ser montada antes de a marca ser gravada.
+
+Quem entrou na conta também recebe a cópia se a página declarar como se renova:
+
+```tsx app/client/src/pages/ultimas.tsx
+import { listarNoticias } from '@server/noticias'
+
+export const title = 'Últimas'
+export const cache = { tags: ['noticias'] }
+
+export default async function Ultimas() {
+  return <p className="p-10 text-white">{(await listarNoticias()).length} notícias</p>
+}
+```
+
+Sem a linha `cache`, a página é remontada a cada visita de quem está logado, com o mesmo conteúdo.
+
+## Quando o prazo vence
+
+Numa página com prazo, ninguém espera. Por mais 60 segundos depois do prazo (`RSC_CACHE_SWR`), quem entra recebe a cópia na hora, e a página é refeita por trás, uma vez só. A visita seguinte já traz a nova.
+
+O preço: uma página pouco visitada pode mostrar, uma vez, um conteúdo de até `prazo + 60` segundos atrás. Precisa do prazo exato? `RSC_CACHE_SWR=0`. Com `revalidateTag` nada disso vale: a troca é na hora.
+
+## Avisar quem já está com a tela aberta
+
+A página refeita só chega a quem abrir depois. Um [Live Component](/docs/guias/tempo-real) pode ouvir a mesma tag:
+
+```ts app/server/live/LiveNoticias.ts
+import { LiveComponent } from '@core/types/types'
+import { onRevalidate } from '@server/cache'
+import { listarNoticias } from '@server/noticias'
+
+export class LiveNoticias extends LiveComponent<typeof LiveNoticias.defaultState> {
+  static componentName = 'LiveNoticias'
+  static publicActions = [] as const
+  static updatableFields = [] as const
+  static defaultState = { titulos: [] as string[] }
+
+  private parar = () => {}
+
+  protected override onMount() {
+    this.parar = onRevalidate(['noticias'], () => this.carregar())
+    return this.carregar()
+  }
+
+  protected override onDestroy() {
+    this.parar()
+  }
+
+  private async carregar() {
+    this.state.titulos = (await listarNoticias()).map(({ titulo }) => titulo)
+  }
+}
+```
+
+Não importa quem chamou `revalidateTag`: uma rota, um formulário, uma tarefa. Vários avisos seguidos viram uma busca só.
 
 ## Deixar páginas prontas no build
 
@@ -104,6 +159,8 @@ export default async function MinhaConta() {
 
 > [!ATENCAO]
 > O que `cached` guarda é de todos. Para um dado pessoal, receba o id como argumento: `cached((pessoaId: number) => ...)`. Se a função usar uma variável de fora, todo mundo recebe a cópia da primeira pessoa.
+
+Só um pedaço da página é da pessoa? Deixe-a guardada e use uma [parte pessoal](/docs/guias/parte-pessoal): ela abre mais rápido.
 
 ## Durante o desenvolvimento
 

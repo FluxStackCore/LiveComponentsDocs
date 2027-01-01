@@ -35,7 +35,7 @@ export async function enviar(_estado: Estado, formulario: FormData): Promise<Est
 }
 ```
 
-`parseInput` devolve só os campos do schema, já convertidos, ou uma mensagem para cada campo com problema.
+`parseInput` devolve só os campos do schema, já convertidos, ou uma mensagem para cada campo com problema. `t.Numeric()` vira número, `t.Date()` vira data, `t.BooleanString()` vira verdadeiro ou falso: não converta de novo.
 
 ## A tela
 
@@ -98,3 +98,8 @@ O framework cuida da origem do envio, do token CSRF e do tamanho máximo.
 - `await revalidateTag('x')`: as páginas que usam o dado são refeitas, e quem enviou já recebe a nova.
 - `redirect('/x')`: a página de destino vem na mesma resposta.
 - Devolver um estado: para mostrar erro ou confirmação no próprio formulário.
+
+## Mais
+
+- [Receber um arquivo](/docs/guias/arquivos#num-formulario) no formulário.
+- [Testar a ação](/docs/guias/testes#um-formulario), com e sem alguém logado.

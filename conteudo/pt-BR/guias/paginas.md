@@ -1,6 +1,6 @@
 ---
 titulo: Páginas e rotas
-descricao: Endereços com parte variável, molduras, telas de espera e de erro, e links.
+descricao: Endereços com parte variável, o cabeçalho, telas de espera e de erro, e links conferidos.
 ---
 
 Um arquivo em `app/client/src/pages/` é um endereço:
@@ -58,6 +58,34 @@ export default async function PaginaDoProduto({ params }: PageProps<'(loja)/prod
 ```
 
 `redirect('/outro')`, do mesmo arquivo de `notFound`, manda para outro endereço. Não ponha nenhum dos dois dentro de um `try` que engula o erro.
+
+## O cabeçalho do site
+
+`app/client/src/pages/_layout.tsx` é a moldura de tudo: o cabeçalho, o `<main>` e o link de pular o menu, que ajuda quem navega pelo teclado. O cabeçalho é `app/client/src/components/SiteHeader.tsx`. Os dois são seus: mude à vontade, e as atualizações não mexem no que é seu.
+
+Atributos do `<html>` e do `<body>` também saem dali:
+
+```tsx app/client/src/pages/_layout.tsx mudar
+-export const document: PageDocument = {}
++export const document: PageDocument = { html: { className: 'dark' } }
+```
+
+## Título e capa para o site inteiro
+
+O que é de todas as páginas vai uma vez só, na moldura:
+
+```tsx app/client/src/pages/_layout.tsx mudar
+-import type { LayoutProps, PageDocument } from '../framework/routes'
++import type { LayoutProps, Metadata, PageDocument } from '../framework/routes'
++
++export const metadata: Metadata = {
++  title: { template: '%s | Minha loja', default: 'Minha loja' },
++  openGraph: { siteName: 'Minha loja', image: '/capa.jpg' },
++  themeColor: '#111111',
++}
+```
+
+Uma página com `title = 'Produtos'` aparece na aba como "Produtos | Minha loja", com a capa na prévia das redes sociais. Vale para as pastas também: da raiz para a página, ganha o mais próximo.
 
 ## Uma moldura para um grupo de páginas
 
@@ -157,6 +185,37 @@ export default function Painel() {
 
 `RscLink` troca de página sem recarregar, e busca a próxima quando o mouse para nele. Use `prefetch={false}` se só abrir o endereço já faz algo, como `/sair`.
 
-Dentro de uma tela `'use client'`, `navigate('/x')` e `refresh()` vêm de `framework/navigation`.
+O link da página que está na tela já sai com `aria-current="page"`: dá para marcar o item do menu só com CSS.
+
+### Links conferidos
+
+Link para uma página que não existe é **erro de tipo**, no editor, no terminal do `bun run dev` e no build:
+
+```text
+<RscLink href="/produtoss">      erro: não há página nesse endereço
+<RscLink href={`/produto/${id}`}>  certo
+```
+
+Vale também em `navigate()`, `redirect()` e no `href()` dos sites com idiomas. Endereço de fora, `#ancora`, `/api/...` e arquivos passam. O que só se conhece ao rodar leva `as Href`, de `@core/utils/href`.
+
+A parte variável aceita qualquer texto: `/produto/` seguido de um id que não existe passa pelo TypeScript, e a página responde 404.
+
+### Numa tela do navegador
+
+`navigate('/x')` e `refresh()` vêm de `framework/navigation`. Para saber onde a pessoa está, `framework/address`:
+
+```tsx app/client/src/components/Progresso.tsx
+'use client'
+import { useNavigating, usePathname } from '../framework/address'
+
+/** Uma barra no topo enquanto a próxima página não chega. Ponha em pages/_layout.tsx. */
+export function Progresso() {
+  const abrindo = useNavigating()
+  const aqui = usePathname()
+  return abrindo ? <div role="progressbar" aria-label={`Saindo de ${aqui}`} className="barra" /> : null
+}
+```
+
+Há ainda `useParams()`, `useSearchParams()` e `useLinkStatus()`. A busca do endereço (`?q=`) vem vazia no primeiro HTML, que é igual para todos, e certa logo depois.
 
 Todas as opções de uma página estão na [referência](/docs/referencia/paginas).

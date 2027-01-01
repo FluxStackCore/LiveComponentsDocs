@@ -1,7 +1,7 @@
 // A ordem das páginas no menu e nos botões "anterior" e "próxima". Uma página nova é um arquivo em
 // conteudo/pt-BR/ e uma linha aqui. O nome do grupo fica em app/client/src/messages/.
 export const menu = [
-  { grupo: 'inicio', paginas: ['comece-aqui', 'como-funciona', 'vindo-do-next', 'limites'] },
+  { grupo: 'inicio', paginas: ['comece-aqui', 'como-funciona', 'novidades', 'vindo-do-next', 'limites'] },
   {
     grupo: 'tutorial',
     paginas: [
@@ -20,12 +20,16 @@ export const menu = [
     paginas: [
       'guias/paginas',
       'guias/dados-e-cache',
+      'guias/parte-pessoal',
       'guias/formularios',
       'guias/api',
+      'guias/regras-de-pedido',
       'guias/tempo-real',
       'guias/salas',
       'guias/login',
+      'guias/contas',
       'guias/banco',
+      'guias/postgres',
       'guias/arquivos',
       'guias/imagens-e-fontes',
       'guias/outros-servidores',
@@ -33,6 +37,7 @@ export const menu = [
       'guias/segundo-plano',
       'guias/testes',
       'guias/publicar',
+      'guias/trocar-de-versao',
       'guias/monitorar',
       'guias/atualizar',
       'guias/problemas',

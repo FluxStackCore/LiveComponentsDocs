@@ -29,17 +29,28 @@ export const assinatura = `${appConfig.name} ${appConfig.version}`
 | `SHUTDOWN_TIMEOUT_MS` | `8000` | Quanto esperar os pedidos em andamento ao desligar |
 | `HTTP_COMPRESSION` | `true` | `false` deixa a compactação para o proxy |
 | `SWAGGER_ENABLED` | Só em desenvolvimento | `/swagger` |
+| `SERVER_REUSE_PORT` | `false` | Duas versões na mesma porta, para [trocar sem parar](/docs/guias/trocar-de-versao#sem-proxy-no-linux) |
+
+## Cabeçalhos de segurança
+
+| Variável | Padrão | O que faz |
+| --- | --- | --- |
+| `SECURITY_HSTS_MAX_AGE` | `15552000` | Segundos em que o navegador só aceita HTTPS. `0` não manda |
+| `SECURITY_FRAME_OPTIONS` | `DENY` | Quem mostra o site num `<iframe>`: `SAMEORIGIN` ou `off` liberam |
+| `SECURITY_COOP` | `same-origin-allow-popups` | Isolamento entre janelas |
+| `SECURITY_CSP` | vazio | `padrao` manda a política pronta. [Como ligar](/docs/guias/publicar#cabecalhos-de-seguranca) |
+| `SECURITY_CSP_REPORT_ONLY` | `false` | Só avisa o que ela bloquearia |
 
 ## Segredos
 
 | Variável | Para quê |
 | --- | --- |
-| `JWT_SECRET` | Obrigatória em produção |
-| `APP_SESSION_SECRET` | Obrigatória em produção |
 | `LIVE_STATE_SECRET` | Assina o estado guardado no navegador. Vazia, ele se perde a cada deploy |
 | `RSC_ACTIONS_KEY` | Cifra o que uma ação captura. 32 bytes em base64 |
 | `MONITORING_TOKEN` | Abre `/api/metrics` e `/api/jobs` em produção |
 | `LIVE_API_TOKEN` | Abre `/api/rooms/*` e `/api/live/stats` em produção |
+
+Nenhum é obrigatório para ligar. `JWT_SECRET` e `APP_SESSION_SECRET`, das versões antigas, não fazem mais nada: apague-os.
 
 ## Páginas e cache
 
@@ -48,19 +59,26 @@ export const assinatura = `${appConfig.name} ${appConfig.version}`
 | `RSC_ENABLED` | `true` | `false` transforma o projeto em SPA |
 | `RSC_PRERENDER` | `true` | `false`: o build não gera páginas |
 | `RSC_CACHE_TTL` | `60` | Prazo padrão do cache, em segundos |
+| `RSC_CACHE_SWR` | `60` | Quanto a cópia vencida ainda serve, enquanto a nova é feita |
+| `TYPED_LINKS` | `true` em projeto novo | [Link conferido](/docs/guias/paginas#links-conferidos) pelo TypeScript |
 | `RSC_SITEMAP` | `true` | `/sitemap.xml` e `/robots.txt` |
 | `CACHE_MAX_BYTES` | `33554432` | Memória de cada cache |
 
-## Login
+## Login e banco
 
 | Variável | Padrão | O que faz |
 | --- | --- | --- |
 | `AUTH_DEFAULT_GUARD` | `session` | `token` devolve um token em vez de cookie |
 | `SESSION_LIFETIME` | `7200` | Segundos sem uso até a sessão vencer |
 | `SESSION_MAX_LIFETIME` | `604800` | Segundos até vencer, mesmo em uso |
+| `AUTH_REGISTRATION` | `open` | `closed` fecha o cadastro |
+| `AUTH_EMAILS_PER_HOUR` | `5` | Mensagens de cada tipo para um endereço, por hora |
 | `AUTH_RATE_LIMIT_MAX_ATTEMPTS` | `5` | Tentativas de senha por minuto |
+| `AUTH_FAILED_LOGINS_PER_ACCOUNT` | `100` | Erros de senha numa conta, por dia, de qualquer lugar |
 | `AUTH_REGISTRATIONS_PER_HOUR` | `20` | Contas novas por IP, por hora |
-| `SQLITE_FILE` | `data/app.sqlite` | Arquivo do banco |
+| `SQLITE_FILE` | `data/app.sqlite` | Arquivo do banco, com `--db sqlite` |
+| `DATABASE_URL` | vazio | Endereço do banco, com `--db postgres` |
+| `DATABASE_POOL_MAX` | `10` | Conexões ao Postgres por processo |
 
 ## Tempo real
 
@@ -68,6 +86,8 @@ export const assinatura = `${appConfig.name} ${appConfig.version}`
 | --- | --- | --- |
 | `VITE_LIVE_TRANSPORT` | `sse` | `websocket` para o menor atraso |
 | `LIVE_SSE_ENABLED`, `LIVE_HTTP_ENABLED` | `true` | Os caminhos que o servidor aceita |
+| `LIVE_UPLOAD_MAX_FILE_MB` | `50` | Maior arquivo, no envio em pedaços |
+| `LIVE_UPLOAD_USER_MB_PER_DAY`, `LIVE_UPLOAD_IP_MB_PER_DAY` | `500` | Cota por dia de quem entrou, e por IP de quem não |
 | `LIVE_LOGGING` | desligado | Log do tempo real: `true`, ou `lifecycle,rooms,messages` |
 
 ## Log e tarefas
@@ -87,4 +107,4 @@ O projeto já vem com proteção contra envio forjado (CSRF), que as variáveis 
 
 ## Lista completa
 
-São mais de cem. Todas estão na [referência do repositório](https://github.com/FluxStackCore/FluxStack/blob/main/LLMD/config/environment-vars.md), e cada uma é declarada em `config/system/`.
+São mais de cem. Uma variável antiga que não muda nada é listada quando o servidor liga. Todas estão na [referência do repositório](https://github.com/FluxStackCore/FluxStack/blob/main/LLMD/config/environment-vars.md), e cada uma é declarada em `config/system/`.

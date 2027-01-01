@@ -29,31 +29,42 @@ bunx create-fluxstack meu-app
 | Opção | O que faz |
 | --- | --- |
 | `--mode ssr` ou `--mode spa` | Páginas no servidor (padrão) ou SPA. Sem ela, o terminal pergunta |
-| `--db sqlite` | Guarda contas, sessões e tarefas num arquivo |
+| `--db sqlite` | Guarda contas, sessões e tarefas [num arquivo](/docs/guias/banco) |
+| `--db postgres` | Guarda no [Postgres](/docs/guias/postgres) de `DATABASE_URL` |
+| `--empty` | Sem os exemplos: a página inicial, a API de login e as rotas de saúde |
 | `--no-install` | Não instala as dependências |
 | `--no-git` | Não cria o repositório |
 
-Use `.` como nome para criar na pasta atual.
+As opções se combinam: `--empty --db sqlite`. Use `.` como nome para criar na pasta atual.
 
 ## Gerar código
 
 ```bash
-bun run make:component Placar --type=counter
+bun run make:live Placar --type=counter
 bun run cli generate route pedido
 bun run cli generate component Cartao
-bun run cli generate component Sobre --template page
+bun run cli generate component SobreNos --template page
 ```
 
 | Comando | O que cria |
 | --- | --- |
-| `make:component Nome` | Live Component: a classe e a tela. `--type` é `basic`, `counter`, `form` ou `chat` |
+| `make:live Nome` | Live Component: a classe e a tela. `--type` é `basic`, `counter`, `form` ou `chat`. Até a 1.25, chamava-se `make:component` |
 | `cli generate route nome` | Uma rota em `app/server/routes/`. Falta registrar com `.use()` |
-| `cli generate component Nome` | Um componente React. Com `--template page`, uma página |
+| `cli generate component Nome` | Um componente React comum. Com `--template page`, uma página |
 | `cli generate controller nome` | Um arquivo para as regras |
 | `cli generate service nome` | Um serviço |
 | `cli make:plugin nome` | Um plugin em `plugins/` |
 
 `--dry-run` mostra sem gravar, e `--force` escreve por cima.
+
+## Contas e banco
+
+| Comando | O que faz |
+| --- | --- |
+| `bun run cli make:admin email` | Cria o [primeiro administrador](/docs/guias/contas#o-primeiro-administrador), ou dá o papel a uma conta |
+| `bun run db:up` | Liga o Postgres do desenvolvimento, num projeto `--db postgres` |
+
+As migrações não têm comando: rodam quando o servidor liga.
 
 ## Plugins
 

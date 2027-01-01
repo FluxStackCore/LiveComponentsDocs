@@ -1,27 +1,37 @@
 ---
 titulo: Banco de dados
-descricao: SQLite pronto para usar, mudanças de tabela e como ligar outro banco.
+descricao: SQLite sem instalar nada, tabelas em migrações e cópia de segurança.
 ---
+
+Você escolhe o banco ao criar o projeto:
+
+| Ao criar | Contas, sessões e tarefas ficam | Para quê |
+| --- | --- | --- |
+| Sem `--db` | Na memória, e somem ao reiniciar | Experimentar |
+| `--db sqlite` | Num arquivo, `data/app.sqlite` | Um servidor só |
+| `--db postgres` | No [Postgres](/docs/guias/postgres) de `DATABASE_URL` | Um banco que a plataforma cuida, ou mais de um servidor |
 
 ```bash sozinho
 bunx create-fluxstack meu-app --db sqlite
 ```
 
-O projeto já sai com contas, sessões e tarefas guardadas em `data/app.sqlite`. É o SQLite que vem no Bun: nada para instalar.
+É o SQLite que vem no Bun: nada para instalar. O resto desta página é sobre ele. As migrações são iguais nos dois.
 
 ## Suas tabelas
 
-Acrescente-as em `SCHEMA`, no arquivo `app/server/db/index.ts`. São criadas quando o servidor liga:
+Cada mudança no banco é um arquivo `.sql` numerado em `app/server/db/migrations/`. Os dois primeiros já vêm, com as contas. O seu é o próximo:
 
-```ts app/server/db/index.ts mudar
- const SCHEMA = `
-+  CREATE TABLE IF NOT EXISTS livros (
-+    id INTEGER PRIMARY KEY,
-+    titulo TEXT NOT NULL,
-+    lido INTEGER NOT NULL DEFAULT 0
-+  );
-   CREATE TABLE IF NOT EXISTS users (
+```sql app/server/db/migrations/0003_livros.sql
+CREATE TABLE livros (
+  id INTEGER PRIMARY KEY,
+  titulo TEXT NOT NULL,
+  lido INTEGER NOT NULL DEFAULT 0
+);
 ```
+
+Não há comando para rodar. O servidor aplica, ao ligar, os arquivos que ainda não rodaram, na ordem do nome. Com o `bun run dev` aberto, salvar o arquivo já basta.
+
+## Ler e gravar
 
 ```ts app/server/livros.ts
 import { cached, revalidateTag } from '@server/cache'
@@ -56,55 +66,58 @@ export async function guardarVarios(titulos: string[]) {
 
 ## Mudar uma tabela
 
-`CREATE TABLE IF NOT EXISTS` não altera a que já existe. O FluxStack não traz um sistema de migrações; para poucos ajustes, este arquivo resolve:
+É outro arquivo:
 
-```ts app/server/db/migrar.ts
-import type { Database } from 'bun:sqlite'
-
-/** Só acrescente no fim: a posição é a versão do banco. */
-const MUDANCAS = [
-  'ALTER TABLE livros ADD COLUMN autor TEXT',
-  'CREATE INDEX livros_autor ON livros (autor)',
-]
-
-export function migrar(banco: Database) {
-  banco
-    .transaction(() => {
-      const { user_version } = banco.query<{ user_version: number }, []>('PRAGMA user_version').get()!
-      for (const mudanca of MUDANCAS.slice(user_version)) banco.exec(mudanca)
-      banco.exec(`PRAGMA user_version = ${MUDANCAS.length}`)
-    })
-    .immediate()
-}
+```sql app/server/db/migrations/0004_autor.sql
+ALTER TABLE livros ADD COLUMN autor TEXT;
+CREATE INDEX livros_autor ON livros (autor);
 ```
 
-```ts app/server/db/index.ts mudar
-+import { migrar } from './migrar'
- import { mkdirSync } from 'node:fs'
-...
-   database.transaction(() => database.exec(SCHEMA)).immediate()
-+  migrar(database)
-```
+- **Um arquivo é uma transação.** Com erro, nada dele fica, o servidor não liga e a mensagem diz qual foi. Por isso ele não pode ter `BEGIN` nem `COMMIT`.
+- **Arquivo aplicado não se edita.** Ele não roda de novo. O conserto é outro arquivo; não há "desfazer".
+- **Vários servidores ligando juntos** aplicam uma vez só: um faz, os outros esperam.
+- **Em produção** não muda nada: o build leva a pasta junto.
 
-Cada mudança roda uma vez. Faça uma cópia do arquivo antes de publicar uma que apaga dados.
+O SQLite não sabe mudar o tipo de uma coluna nem tirar um `NOT NULL`. Nesses casos, recrie a tabela no mesmo arquivo: a receita está no [guia do repositório](https://github.com/FluxStackCore/FluxStack/blob/main/LLMD/resources/database.md#mudar-ou-tirar-uma-coluna).
+
+Antes de publicar uma mudança grande, prove com os dados de verdade. Ligue o servidor numa cópia do banco:
+
+```bash sozinho
+SQLITE_FILE=copia.sqlite bun run dev
+```
 
 ## Cópia de segurança
 
-Não copie `app.sqlite` com o servidor ligado: parte dos dados pode estar no arquivo ao lado, `-wal`. Peça a cópia ao próprio SQLite:
+Não copie `app.sqlite` com o servidor ligado: as gravações recentes ficam no arquivo ao lado, `-wal`. Peça a cópia ao próprio SQLite:
 
-```bash
-bun -e "new (require('bun:sqlite').Database)('data/app.sqlite').exec(\"VACUUM INTO 'copia.sqlite'\")"
+```ts scripts/copia.ts
+import { Database } from 'bun:sqlite'
+
+const copia = `copia-${new Date().toISOString().slice(0, 10)}.sqlite`
+const banco = new Database('data/app.sqlite', { readonly: true })
+banco.exec('PRAGMA busy_timeout = 5000')
+banco.query('VACUUM INTO ?').run(copia) // o arquivo não pode existir ainda
+banco.close()
+console.log(`Cópia em ${copia}`)
 ```
+
+```bash sozinho
+bun scripts/copia.ts
+```
+
+O servidor continua gravando enquanto a cópia é feita. Para restaurar: pare o servidor, ponha a cópia no lugar de `data/app.sqlite` e apague os arquivos `-wal` e `-shm`.
+
+## Consultas com tipos
+
+O framework não traz ORM. Se quiser um, o [Drizzle](https://orm.drizzle.team) roda sobre a conexão que o projeto já tem, e as migrações que ele gera entram na mesma pasta: [passo a passo](https://github.com/FluxStackCore/FluxStack/blob/main/LLMD/resources/database.md#drizzle-opcional), testado com SQLite.
 
 ## Outro banco
 
-Para PostgreSQL, MySQL ou outro, use a biblioteca que preferir. Dois cuidados:
+Para MySQL ou outro, use a biblioteca que preferir. Dois cuidados:
 
 - **Uma conexão por processo.** Páginas e rotas têm cópias próprias dos módulos, então uma variável no topo do arquivo cria duas. Envolva com `processSingleton('nome', () => conexao)`, de `@core/utils/process-singleton`.
-- **Contas e sessões.** Entregue as suas em `initAuth({ provider, sessionStore })`, no `app/server/index.ts`. Parta de `app/server/db/accounts.ts`, que você ganha criando um projeto com `--db sqlite`.
-
-O passo a passo está no [guia do repositório](https://github.com/FluxStackCore/FluxStack/blob/main/LLMD/resources/database.md).
+- **Contas e sessões.** Entregue as suas em `initAuth({ provider, sessionStore })`, no `app/server/index.ts`. Parta de `app/server/db/accounts.ts`.
 
 ## Quando o SQLite basta
 
-Ele serve um servidor, que é também o [limite do FluxStack](/docs/limites) hoje. Muitas leituras e escritas curtas vão bem. Se outra máquina precisa gravar nos mesmos dados, use um banco em rede.
+Ele serve um servidor, que é também o que o FluxStack [suporta](/docs/limites) hoje. Muitas leituras e escritas curtas vão bem. Se outra máquina precisa gravar nos mesmos dados, use o [Postgres](/docs/guias/postgres).

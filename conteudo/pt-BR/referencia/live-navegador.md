@@ -22,13 +22,15 @@ descricao: As opções de Live.use e tudo o que ele devolve.
 | --- | --- |
 | `$state` | O estado, com os tipos da classe |
 | `suaAcao(dado)` | Cada item de `publicActions` vira uma função que devolve uma Promise |
-| `$ready` | Pode chamar ações. **Use este nos botões** |
+| `$ready` | O componente existe no servidor: pode chamar ações. **Use este nos botões**. Uma recusa não o desliga |
 | `$connected` | A linha está aberta, mas o componente pode ainda não existir |
 | `$status` | `connecting`, `disconnected`, `reconnecting`, `loading`, `mounting`, `synced` ou `error` |
 | `$loading` | Há uma ação em andamento |
 | `$error`, `$errorCode` | A última falha, em texto e em código |
 | `$authenticated`, `$auth.session` | Quem entrou |
 | `$field(nome, opcoes)` | Prende um campo de formulário |
+| `$set(nome, valor)` | Grava um campo, se ele está em `updatableFields` |
+| `$room<Sala>('sala:id').presence` | Quem está na sala: `[{ id, me, tabs, ... }]` |
 | `$sync()` | Manda agora o que os campos têm pendente |
 | `$mount()`, `$unmount()` | Monta e desmonta à mão |
 
@@ -36,7 +38,7 @@ descricao: As opções de Live.use e tudo o que ele devolve.
 
 `{ syncOn: 'change' | 'blur' | 'manual', debounce, transform }`
 
-Devolve `value`, `onChange`, `onBlur` e `name`, para espalhar no `<input>`. O componente precisa de `'setValue'` em `publicActions` e do campo em `updatableFields`.
+Devolve `value`, `onChange`, `onBlur` e `name`, para espalhar no `<input>`. O campo precisa estar em `updatableFields`, e mais nada.
 
 O que está pendente é enviado antes de qualquer ação. Se a conexão cair, é reenviado na volta.
 
@@ -49,6 +51,9 @@ Uma ação que falha rejeita a Promise com um `LiveError`. Decida pelo código, 
 | `NOT_CONNECTED`, `NOT_MOUNTED` | Chamou antes de `$ready` |
 | `AUTH_DENIED` | `static auth` ou `actionAuth` recusou |
 | `ACTION_FAILED` | O método lançou um `Error` comum |
+| `PROPERTY_REJECTED` | O campo não está em `updatableFields` |
+
+O Live escreve os textos dele em inglês. `liveErrorOf(erro)`, de `lib/live-errors`, dá a frase em português, e mantém a dos seus `LiveError`.
 
 ## Conexão
 
@@ -61,6 +66,8 @@ Uma ação que falha rejeita a Promise com um `LiveError`. Decida pelo código, 
 | `http` | Só HTTP |
 
 Ela volta sozinha depois de uma queda, sem limite de tentativas.
+
+Sem HTTP/2 no proxy, o navegador aceita só 6 conexões por site. Por isso, só 4 abas ficam em SSE, e as outras usam WebSocket.
 
 ## Sem o HTML do servidor
 

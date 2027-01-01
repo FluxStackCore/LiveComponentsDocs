@@ -9,7 +9,7 @@ São dois jeitos, os dois de `@server/background`:
 | --- | --- | --- |
 | Quando roda | Logo depois da resposta | Quando houver vaga, na hora marcada ou repetindo |
 | Se der erro | Vai para o log | Tenta de novo, esperando cada vez mais |
-| Se o servidor cair | Perde | Volta, se houver [SQLite](/docs/guias/banco) |
+| Se o servidor cair | Perde | Volta, se houver [banco](/docs/guias/banco) |
 | Bom para | Registrar um acesso | E-mail, cobrança, relatório, limpeza |
 
 ## Uma tarefa
@@ -60,7 +60,7 @@ export const limpeza = defineJob({
 })
 ```
 
-`every` usa os cinco campos do cron: minuto, hora, dia, mês e dia da semana. Se o servidor estava desligado na hora, ela roda uma vez ao ligar (com SQLite).
+`every` usa os cinco campos do cron: minuto, hora, dia, mês e dia da semana. Se o servidor estava desligado na hora, ela roda uma vez ao ligar (com banco).
 
 ## Dois cuidados
 

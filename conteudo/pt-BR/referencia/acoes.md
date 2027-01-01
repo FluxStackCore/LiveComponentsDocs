@@ -21,16 +21,22 @@ Num arquivo que começa com `'use server'`, toda função `async` exportada é u
 | --- | --- | --- |
 | `parseInput(schema, entrada)` | `@server/action` | `{ ok: true, data }` ou `{ ok: false, errors }`, com a mensagem de cada campo |
 | `t` | `@server/action` | Os schemas do Elysia |
+| `saveUpload(arquivo, { folder })` | `@server/action` | Grava o [arquivo de um formulário](/docs/guias/arquivos#num-formulario) e devolve o endereço |
 | `actionRequest()` | `@server/action` | `{ url, headers, ip, cookies }` |
 | `currentUser()` | `@server/auth/action` | Quem entrou, ou `null` |
 | `login({ email, password })` | `@server/auth/action` | Entra. `{ ok: true, user }` ou `{ ok: false, retryAfter? }` |
 | `register({ name, email, password })` | `@server/auth/action` | Cria a conta e entra |
+| `requestPasswordReset(email)`, `resetPassword(token, senha)` | `@server/auth/action` | ["Esqueci a senha"](/docs/guias/contas) |
+| `requestEmailVerification(pessoa, novo?)`, `verifyEmail(token)` | `@server/auth/action` | Confirma o e-mail, ou troca por outro |
+| `changeOwnPassword(atual, nova)`, `checkPassword(pessoa, senha)` | `@server/auth/action` | Troca a senha de quem entrou, ou só a confere |
 | `actionGuard()` | `@server/auth/action` | `logout()` e o que mais houver do login |
 | `getRateLimiter().hit(chave, segundos)` | `@server/auth` | Conta e devolve quantas vezes, nesse prazo |
 | `revalidateTag`, `revalidatePath` | `@server/cache` | Descarta dados e páginas |
 | `after(fn)` | `@server/background` | Roda depois da resposta |
 
 `cookies.set(nome, valor, { maxAge })` grava com `httpOnly`, `sameSite=lax` e, em produção, `secure`.
+
+Os que mandam e-mail precisam do [envio configurado](/docs/guias/contas#mandar-o-e-mail). Para testar uma ação, [`runAction`](/docs/guias/testes#um-formulario).
 
 ## Como se comporta
 

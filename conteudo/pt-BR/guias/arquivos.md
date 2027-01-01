@@ -1,13 +1,76 @@
 ---
 titulo: Receber arquivos
-descricao: Envio em pedaços, com progresso, tipos aceitos e limite de tamanho.
+descricao: Um arquivo num formulário comum, ou em pedaços, com barra de progresso.
 ---
+
+Há dois jeitos. Para uma foto de perfil ou um documento, um formulário comum basta. Para arquivo grande, com progresso na tela, use o envio em pedaços.
+
+## Num formulário
+
+O arquivo chega na Server Action como qualquer campo. `t.File` confere tipo e tamanho, e `saveUpload` grava:
+
+```ts app/client/src/pages/perfil/actions.ts
+'use server'
+import { actionRequest, parseInput, saveUpload, t } from '@server/action'
+import { getRateLimiter } from '@server/auth'
+
+export interface Estado {
+  erro?: string
+  foto?: string
+}
+
+const Perfil = t.Object({
+  foto: t.File({ type: 'image', maxSize: '900k', error: 'Envie uma imagem de até 900 KB.' }),
+})
+
+export async function guardarFoto(_estado: Estado, formulario: FormData): Promise<Estado> {
+  const vezes = await getRateLimiter().hit(`foto:${actionRequest().ip}`, 3600)
+  if (vezes > 20) return { erro: 'Muitos envios. Tente mais tarde.' }
+  const entrada = parseInput(Perfil, formulario)
+  if (!entrada.ok) return { erro: entrada.errors.foto ?? 'Arquivo inválido.' }
+  return { foto: await saveUpload(entrada.data.foto, { folder: 'fotos' }) } // grave o endereço no banco
+}
+```
+
+```tsx app/client/src/pages/perfil/Formulario.tsx
+'use client'
+import { useActionState } from 'react'
+import { guardarFoto } from './actions'
+
+export function Formulario() {
+  const [estado, acao, enviando] = useActionState(guardarFoto, {})
+  return (
+    <form action={acao}>
+      <input name="foto" type="file" accept="image/*" aria-label="Foto" />
+      <button disabled={enviando}>Guardar</button>
+      {estado.erro && <p role="alert">{estado.erro}</p>}
+      {estado.foto && <img src={estado.foto} alt="A sua foto" width={96} />}
+    </form>
+  )
+}
+```
+
+```tsx app/client/src/pages/perfil/index.tsx
+import { Formulario } from './Formulario'
+
+export const title = 'Perfil'
+
+export default function Perfil() {
+  return <Formulario />
+}
+```
+
+- O nome do arquivo é sorteado, e o que veio do navegador nunca é usado.
+- O envio inteiro cabe em 1 MB. Para mais, aumente `RSC_ACTIONS_MAX_BODY_BYTES`, com uma folga acima do `maxSize`.
+- O tipo é o que o navegador declarou, e pode ser mentira. Se o conteúdo importa, abra a imagem com uma biblioteca antes de aceitar.
+
+## Em pedaços, com progresso
 
 Experimente com uma imagem. Ela é apagada deste servidor em dez minutos:
 
 [demo:envio]
 
-## No servidor
+### No servidor
 
 Nenhum componente aceita arquivos até declarar `static upload`:
 
@@ -45,7 +108,7 @@ export class LiveEnvio extends LiveComponent<typeof LiveEnvio.defaultState> {
 }
 ```
 
-## Na tela
+### Na tela
 
 ```tsx app/client/src/live/Envio.tsx
 'use client'
@@ -78,17 +141,19 @@ export function Envio() {
 
 Os arquivos vão para a pasta `uploads/`, com um nome sorteado, e abrem em `/api/uploads/...`.
 
-## O que é conferido
+### O que é conferido
 
 - Tamanho e tipo, contra `static upload`.
 - O conteúdo: um programa com nome de `foto.png` é recusado pelos primeiros bytes.
 - Extensões perigosas, mesmo escondidas, como `nota.exe.jpg`.
 - Uma cota por dia: 500 MB por pessoa, ou por IP de quem não entrou.
 
-> [!ATENCAO]
-> Os arquivos são **públicos** para quem tiver o endereço. E, sem `static auth = { required: true }`, qualquer visitante pode enviar. Para um arquivo particular, guarde-o fora de `uploads/` e entregue por uma rota que confere quem pede.
+Os limites do servidor ficam no `.env`: `LIVE_UPLOAD_MAX_FILE_MB` (50), `LIVE_UPLOAD_USER_MB_PER_DAY` e `LIVE_UPLOAD_IP_MB_PER_DAY` (500 cada). Com o último em `0`, só envia quem entrou.
 
-## Endereço que vem do navegador
+> [!ATENCAO]
+> Os arquivos são **públicos** para quem tiver o endereço. E, sem `static auth = { required: true }`, qualquer visitante pode enviar. Para um arquivo particular, ponha uma [regra de pedido](/docs/guias/regras-de-pedido) em `/api/uploads/`, ou guarde-o em outra pasta e entregue por uma rota que confere quem pede.
+
+### Endereço que vem do navegador
 
 `completeUpload` recebe o endereço por meio do navegador, que pode mentir. Para mostrar só na tela da própria pessoa, como aqui, não faz mal. Antes de gravar no banco, confira que ele começa com `/api/uploads/`.
 

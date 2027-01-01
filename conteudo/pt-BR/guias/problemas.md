@@ -5,17 +5,17 @@ descricao: A mensagem que apareceu, o motivo e o que fazer.
 
 ## Ao ligar
 
-### "Cannot find module '@app/server/live/...'"
-
-Você apagou componentes de exemplo **e** a pasta `app/server/live/`. Crie a pasta de novo, mesmo vazia, e ligue o servidor.
-
 ### "EADDRINUSE" ou porta em uso
 
 Há outro servidor na porta. Feche-o, ou use outra: `bun run dev --port 4000`. Ao rodar dois projetos juntos, mude também a porta do Vite, com `VITE_PORT`.
 
-### Falta um segredo em produção
+### Uma migração com erro
 
-Defina `JWT_SECRET` e `APP_SESSION_SECRET` no `.env`. Veja [Publicar](/docs/guias/publicar#o-que-definir).
+O servidor não liga, e a mensagem diz o arquivo. Nada dele ficou no banco: corrija e ligue de novo. Se o arquivo **já tinha sido aplicado** antes, editar não adianta: escreva [outro](/docs/guias/banco#mudar-uma-tabela).
+
+### Avisos em produção
+
+Nenhum impede de ligar. Falta de `LIVE_STATE_SECRET` ou `RSC_ACTIONS_KEY`: veja [as duas chaves](/docs/guias/trocar-de-versao#as-duas-chaves). "Esqueci a senha" sem envio: veja [Mandar o e-mail](/docs/guias/contas#mandar-o-e-mail). Variável que não muda nada: apague-a do `.env`.
 
 ## No build
 
@@ -35,6 +35,10 @@ O arquivo está rodando como server component. Comece-o com `'use client'`.
 
 O estado inicial de um Live Component é copiado para o navegador, e por isso precisa estar escrito por extenso, sem constante importada nem função. Preencha o que for calculado em `onMount()`.
 
+### Link para uma página que não existe
+
+O endereço do `<RscLink>` não tem um arquivo em `pages/`. Confira a escrita. Se ele só se conhece ao rodar, use `endereco as Href`, de `@core/utils/href`. Logo depois de criar a página, salve com o `bun run dev` ligado: é ele que refaz a lista.
+
 ## Nas páginas
 
 ### `currentUser()` dá erro
@@ -51,7 +55,10 @@ Faltou `await revalidateTag(...)` com a mesma tag do `cached`. Se você gravou p
 
 - O nome está em `publicActions`?
 - O botão esperou `$ready`?
-- A classe é nova? Reinicie o `bun run dev`.
+
+### O campo não grava, ou volta ao que era
+
+Falta o nome dele em `static updatableFields`. Para o `initialState` do `Live.use`, em `static mountFields`. No desenvolvimento, a tela e o terminal mostram a linha a escrever; em produção, o navegador recebe `PROPERTY_REJECTED`.
 
 ### Mudei uma lista e a tela não mudou
 
@@ -69,10 +76,24 @@ O proxy está segurando as respostas. Veja a configuração em [Publicar](/docs/
 
 ### 400 com `CSRF_TOKEN_MISSING`
 
-Todo pedido que grava precisa do token. O cliente `api` já manda. De fora, veja [Quem pode chamar](/docs/guias/api#quem-pode-chamar).
+Todo pedido que grava precisa do token. No navegador, o `fetch` já manda. De fora, veja [Quem pode chamar](/docs/guias/api#quem-pode-chamar).
 
 ### 403 em `/api/metrics`, `/api/jobs` ou `/api/rooms`
 
 Em produção elas ficam fechadas até você definir `MONITORING_TOKEN` ou `LIVE_API_TOKEN`.
+
+### 404 em `/swagger`
+
+Em produção a documentação da API vem desligada. `SWAGGER_ENABLED=true` a liga.
+
+## No servidor
+
+### O login funciona local, e no servidor não
+
+Em produção o cookie só vale com HTTPS, a não ser em `localhost`. Ponha o HTTPS na frente e defina `TRUST_PROXY=true`.
+
+### O contêiner fica `unhealthy`
+
+Ele pergunta em `/api/ready`. Uma conferência falhou, e o motivo está no log: em geral, o banco, ou um volume em que o usuário 1001 não pode gravar.
 
 Não achou? [Abra uma issue](https://github.com/FluxStackCore/FluxStack/issues) com a mensagem inteira e a versão.

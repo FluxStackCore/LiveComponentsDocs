@@ -57,9 +57,10 @@ Se uma tela `'use client'` tentar importar código do servidor, com seus segredo
 
 ## O HTML é igual para todos
 
-Em produção, a página montada fica guardada e serve a todo mundo. É isso que a deixa rápida, e traz uma regra: **o nome de quem entrou não pode estar nela**. Há dois caminhos:
+Em produção, a página montada fica guardada e serve a todo mundo. É isso que a deixa rápida, e traz uma regra: **o nome de quem entrou não pode estar nela**. Há três caminhos:
 
-- Só um pedaço é da pessoa? Deixe a página guardada e busque esse pedaço no navegador.
+- Só um pedaço é da pessoa, e ele importa? Marque-o com [`personal`](/docs/guias/parte-pessoal): a página sai guardada, e o servidor monta só ele.
+- É só o nome no menu? Busque-o no navegador, com `useSessionUser()`.
 - A página toda é da pessoa? Declare `export const cache = false`, e ela é montada para cada um.
 
 Se você esquecer e chamar `currentUser()` numa página comum, ela dá erro. É de propósito: melhor um erro seu do que o nome de alguém na tela de outro.
@@ -71,7 +72,7 @@ Quando uma tela com `Live.use` abre:
 1. O navegador abre a conexão e pede para montar o componente.
 2. O servidor confere o login, cria a instância da classe, roda `onMount()` e manda o estado.
 3. Você chama uma ação. O servidor confere se ela está em `publicActions`, roda o método e responde.
-4. Cada campo que mudou vai para todas as telas daquele componente. O que não mudou não vai.
+4. Cada campo que mudou vai para todas as telas daquele componente. O que não mudou não vai. Numa [lista](/docs/guias/tempo-real#listas), vai só o item que mudou.
 5. Se a rede cai, o navegador tenta de novo sozinho e volta ao último estado, que ele guardou assinado pelo servidor.
 
 Meça a ida e volta de uma chamada vazia, do seu navegador até este site:
@@ -89,4 +90,4 @@ A conexão usa **SSE** (o servidor manda por uma resposta que não termina, e o 
 | `this.$auth` | Vê quem entrou, mas não muda |
 
 > [!ATENCAO]
-> Sem `updatableFields`, o navegador pode gravar **qualquer** campo do estado. Declare a lista sempre, mesmo vazia: `static updatableFields = [] as const`.
+> Sem `updatableFields`, o navegador **não grava campo nenhum**: só as ações mudam o estado. Foi uma mudança da 1.26; antes, sem a lista, ele gravava todos. Declare-a sempre, mesmo vazia: `static updatableFields = [] as const`.

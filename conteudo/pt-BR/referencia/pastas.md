@@ -11,10 +11,10 @@ meu-app/
 │   │   └── src/
 │   │       ├── pages/       uma página por arquivo
 │   │       ├── live/        telas de tempo real
-│   │       ├── components/  seus componentes
+│   │       ├── components/  cabeçalho do site e seus componentes
 │   │       ├── hooks/       useSessionUser e os seus
 │   │       ├── lib/         eden-api, o cliente tipado da API
-│   │       ├── framework/   links, imagens, navegação, cabeçalho
+│   │       ├── framework/   links, imagens, navegação
 │   │       └── index.css    Tailwind e o seu CSS
 │   ├── server/
 │   │   ├── index.ts         liga os plugins e o servidor
@@ -23,17 +23,20 @@ meu-app/
 │   │   ├── jobs/            tarefas em segundo plano
 │   │   ├── auth/            login e contas
 │   │   ├── cache/           cache
-│   │   └── db/              banco, com --db sqlite
+│   │   ├── db/              banco, com --db; as tabelas em db/migrations/
+│   │   ├── ready.ts         o que /api/ready confere
+│   │   └── proxy.ts         regras de pedido, se você criar
 │   └── shared/              o que os dois lados usam
 ├── config/                  configurações, lidas do .env
 ├── core/                    o framework
 ├── plugins/                 plugins seus
-└── tests/                   testes
+├── tests/                   testes
+└── Dockerfile               a imagem de produção
 ```
 
 ## O que é seu
 
-Tudo em `app/`, `config/`, `plugins/` e `tests/`. A pasta `app/client/src/framework/` também pode ser editada, por exemplo para trocar o cabeçalho. Só saiba que ela muda nas atualizações, e as suas mudanças entram num merge.
+Tudo em `app/`, `config/`, `plugins/` e `tests/`, inclusive o cabeçalho, em `components/SiteHeader.tsx`, e as telas de login. A exceção é `app/client/src/framework/`: dá para editar, mas ela muda nas atualizações, e as suas mudanças entram num merge.
 
 ## O que é do framework
 
