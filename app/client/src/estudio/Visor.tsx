@@ -1,5 +1,5 @@
 'use client'
-// O som em quadradinhos, como a roda da página inicial: uma coluna por faixa de frequência.
+// O som em quadradinhos: uma coluna por faixa de frequência.
 import { useEffect, useRef } from 'react'
 import type { SomDoEstudio } from './useSom'
 
