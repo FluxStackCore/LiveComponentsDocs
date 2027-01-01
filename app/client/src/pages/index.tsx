@@ -1,3 +1,4 @@
+import { FLUXSTACK_VERSION } from '@core/utils/version'
 import { Codigo } from '../docs/Codigo'
 import { EnderecoAntigo } from '../docs/EnderecoAntigo'
 import { LivePage } from '../framework/LivePage'
@@ -34,7 +35,7 @@ export default function Inicio() {
         <h1>{t('titulo')}</h1>
         <div>
           <p>{t('texto')}</p>
-          <Codigo info="bash" codigo="bunx create-fluxstack meu-app" />
+          <Codigo info="bash" codigo="bunx create-fluxstack meu-app --db sqlite" />
           <p className="acoes">
             <RscLink href={href('/docs/comece-aqui')} className="botao">
               {t('comecar')}
@@ -42,6 +43,9 @@ export default function Inicio() {
             <RscLink href={href('/docs/tutorial/1-projeto')} className="botao-leve">
               {t('tutorial')}
             </RscLink>
+          </p>
+          <p className="versao">
+            <RscLink href={href('/docs/novidades')}>{t('versao', { versao: FLUXSTACK_VERSION })}</RscLink>
           </p>
         </div>
       </section>

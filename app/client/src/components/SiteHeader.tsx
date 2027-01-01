@@ -7,7 +7,7 @@ import { getT, i18n } from '../messages'
 import { Marca } from './Marca'
 
 const LINKS = [
-  { chave: 'comecar', href: '/docs/comece-aqui', dentro: /^\/docs\/(comece|como|vindo|limites)/ },
+  { chave: 'comecar', href: '/docs/comece-aqui', dentro: /^\/docs\/(comece|como|novidades|vindo|limites)/ },
   { chave: 'tutorial', href: '/docs/tutorial/1-projeto', dentro: /^\/docs\/tutorial/ },
   { chave: 'guias', href: '/docs/guias/paginas', dentro: /^\/docs\/guias/ },
   { chave: 'referencia', href: '/docs/referencia/paginas', dentro: /^\/docs\/referencia/ },

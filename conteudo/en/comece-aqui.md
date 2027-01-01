@@ -1,7 +1,9 @@
 ---
 titulo: Start here
-descricao: In five minutes, a running project and a poll that changes on everyone's screen.
+descricao: In five minutes, a running project and a poll that changes on everyone's screen. Then, the road to a live site.
 ---
+
+FluxStack takes you from `create` to a live site with login, database and real time already in place. These docs are for version **1.26.0**; see [what it brought](/docs/novidades) (in Portuguese, for now).
 
 All you need is [Bun](https://bun.sh/docs/installation) 1.2 or newer.
 
@@ -15,7 +17,7 @@ bun run dev
 
 If the terminal asks how to render pages, choose **SSR**, the default.
 
-Open `http://localhost:3000`. It is a sample app with counters, chat, forms, login and a blog. The API is documented at `http://localhost:3000/swagger`.
+Open `http://localhost:3000`. It is a sample app with counters, chat, forms, login and a blog. Rather start without them? Add `--empty`. The API is documented at `http://localhost:3000/swagger`.
 
 ## 2. Create a page
 
@@ -94,10 +96,31 @@ export default function PollPage() {
 }
 ```
 
-Restart `bun run dev` so the server learns about the new class. Open `/poll` in two windows and vote.
+The server picks up the new class by itself. Open `/poll` in two windows and vote.
 
 > [!NOTA]
 > This poll lives in memory and starts over when the last person leaves. To keep the votes, save them to a database inside the action.
+
+## 4. From project to live site
+
+For a real site, create the project with a database:
+
+```bash sozinho
+bunx create-fluxstack my-site --db sqlite
+```
+
+There is nothing to install, and it already comes with:
+
+- **Complete accounts:** sign in, sign up, [forgot password](/docs/guias/contas), e-mail confirmation and password change, screens included.
+- **A database with migrations:** each change is a [`.sql` file](/docs/guias/banco), applied when the server starts. There is a [Postgres](/docs/guias/postgres) version too.
+- **A `Dockerfile`:** to deploy [straight from Git](/docs/guias/publicar), on your own server or on a platform.
+
+On your machine, the production image takes two commands:
+
+```bash sozinho
+docker build -t my-site .
+docker run -p 3000:3000 -v data:/app/data -v uploads:/app/uploads my-site
+```
 
 ## What happened
 

@@ -1,7 +1,9 @@
 ---
 titulo: Comece aqui
-descricao: Em cinco minutos, um projeto no ar e uma votação que muda na tela de todo mundo.
+descricao: Em cinco minutos, um projeto rodando e uma votação que muda na tela de todo mundo. Depois, o caminho até o site no ar.
 ---
+
+O FluxStack leva você do `create` ao site no ar com login, banco e tempo real já prontos. Esta documentação é da versão **1.26.0**; veja [o que ela trouxe](/docs/novidades).
 
 Você precisa só do [Bun](https://bun.sh/docs/installation), versão 1.2 ou mais nova.
 
@@ -15,7 +17,7 @@ bun run dev
 
 Se o terminal perguntar como montar as páginas, escolha **SSR**, que é o padrão.
 
-Abra `http://localhost:3000`. É um app de exemplo com contadores, chat, formulário, login e blog. A API está documentada em `http://localhost:3000/swagger`.
+Abra `http://localhost:3000`. É um app de exemplo com contadores, chat, formulário, login e blog. Prefere começar sem eles? Acrescente `--empty`. A API está documentada em `http://localhost:3000/swagger`.
 
 ## 2. Criar uma página
 
@@ -94,10 +96,31 @@ export default function PaginaDaEnquete() {
 }
 ```
 
-Reinicie o `bun run dev`, para o servidor conhecer a classe nova. Abra `/enquete` em duas janelas e vote.
+O servidor percebe a classe nova sozinho. Abra `/enquete` em duas janelas e vote.
 
 > [!NOTA]
 > Esta votação mora na memória e recomeça quando a última pessoa sai. Para guardar os votos, grave-os no [banco](/docs/guias/banco) dentro da ação.
+
+## 4. Do projeto ao site no ar
+
+Para um site de verdade, crie o projeto com banco:
+
+```bash sozinho
+bunx create-fluxstack meu-site --db sqlite
+```
+
+Nada a instalar, e ele já sai com:
+
+- **Contas completas:** entrar, criar conta, ["esqueci a senha"](/docs/guias/contas), confirmar e-mail e trocar a senha, com as telas prontas.
+- **Banco com migrações:** cada mudança é um [arquivo `.sql`](/docs/guias/banco), aplicado quando o servidor liga. Existe também com [Postgres](/docs/guias/postgres).
+- **Um `Dockerfile`:** para publicar [direto do Git](/docs/guias/publicar), num servidor seu ou numa plataforma.
+
+Na sua máquina, a imagem de produção sobe com dois comandos:
+
+```bash sozinho
+docker build -t meu-site .
+docker run -p 3000:3000 -v dados:/app/data -v envios:/app/uploads meu-site
+```
 
 ## O que aconteceu
 
