@@ -14,7 +14,7 @@ meu-app/
 │   │       ├── components/  cabeçalho do site e seus componentes
 │   │       ├── hooks/       useSessionUser e os seus
 │   │       ├── lib/         eden-api, o cliente tipado da API
-│   │       ├── framework/   a moldura das páginas ao vivo, e atalhos para o pacote
+│   │       ├── framework/   moldura do tempo real e atalhos
 │   │       └── index.css    Tailwind e o seu CSS
 │   ├── server/
 │   │   ├── index.ts         liga os plugins e o servidor

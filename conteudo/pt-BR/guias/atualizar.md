@@ -39,13 +39,13 @@ Se os arquivos do modelo não mudaram entre as duas versões, ele diz isso e nã
 
 É a última vez que atualizar mexe no framework dentro do seu projeto: a pasta `core/` sai, e o pacote entra no lugar. Os comandos são os mesmos de cima.
 
-| Onde | O que acontece |
-| --- | --- |
-| `core/` | Sai. `@core/...` continua valendo no seu código |
-| `app/client/src/framework/` | Cada arquivo que as páginas importam fica com uma linha, que aponta para o pacote. `LivePage.tsx` e `LiveShell.tsx` continuam seus |
-| `config/system/` | Cada arquivo só aponta para o pacote. `swagger.config.ts` continua seu |
-| `package.json` | Entra `fluxstack`, saem as bibliotecas que só ele usava, e os scripts passam a chamar `flux` |
-| `tsconfig.json`, `vite.config.ts` | `@core` e os plugins de build apontam para o pacote |
+O que acontece em cada lugar:
+
+- **`core/`** sai. `@core/...` continua valendo no seu código.
+- **`app/client/src/framework/`**: cada arquivo que as páginas importam fica com uma linha, que aponta para o pacote. `LivePage.tsx` e `LiveShell.tsx` continuam seus.
+- **`config/system/`**: cada arquivo só aponta para o pacote. `swagger.config.ts` continua seu.
+- **`package.json`**: entra `fluxstack`, saem as bibliotecas que só ele usava, e os scripts passam a chamar `flux`.
+- **`tsconfig.json` e `vite.config.ts`**: `@core` e os plugins de build apontam para o pacote.
 
 ### Se você mudou o framework
 
