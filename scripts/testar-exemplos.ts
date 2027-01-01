@@ -4,15 +4,18 @@
  *   bun scripts/testar-exemplos.ts <pasta do projeto> <página> [<página>...]
  *   bun scripts/testar-exemplos.ts C:/tmp/plateia tutorial/1-projeto en:comece-aqui
  *
- * Opções: --listar mostra os comandos; --comandos roda os que não são `sozinho` nem ficam no ar (`bun run dev`).
+ * Opções: --idioma en usa as páginas em inglês, o mesmo que pôr `en:` em cada uma; --listar mostra os comandos;
+ * --comandos roda os que não são `sozinho` nem ficam no ar (`bun run dev`).
  * Falha se um bloco de código não diz de que arquivo é, ou se uma mudança não encontra as linhas que troca.
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { lerBlocos, lerMudanca, type Linha } from '../app/client/src/docs/blocos'
+import { lerIdioma, lerNome } from './idioma'
 
-const opcoes = process.argv.slice(2).filter((parte) => parte.startsWith('--'))
-const [pasta = '', ...paginas] = process.argv.slice(2).filter((parte) => !parte.startsWith('--'))
+const { idioma: idiomaPadrao, resto } = lerIdioma(process.argv.slice(2))
+const opcoes = resto.filter((parte) => parte.startsWith('--'))
+const [pasta = '', ...paginas] = resto.filter((parte) => !parte.startsWith('--'))
 if (!pasta || paginas.length === 0) throw new Error('uso: testar-exemplos.ts <projeto> <página>...')
 const projeto = resolve(pasta)
 
@@ -52,7 +55,7 @@ function conferirNumero(destino: string, onde: string) {
 
 let arquivos = 0
 for (const pagina of paginas) {
-  const [slug = '', idioma = 'pt-BR'] = pagina.split(':').reverse()
+  const { slug, idioma } = lerNome(pagina, idiomaPadrao)
   const markdown = readFileSync(join(import.meta.dir, '..', 'conteudo', idioma, `${slug}.md`), 'utf8')
   const vistos = new Set<string>()
   for (const { lang, arquivo, opcoes: marcas, codigo } of lerBlocos(markdown)) {

@@ -4,6 +4,7 @@
  *
  *   bun scripts/testar-tudo.ts <pasta de trabalho>              tudo (uns dez minutos)
  *   bun scripts/testar-tudo.ts <pasta de trabalho> guias/banco  só estas páginas
+ *   bun scripts/testar-tudo.ts <pasta de trabalho> --idioma en  as páginas em inglês
  *
  * A pasta de trabalho precisa ficar fora deste repositório. Os projetos continuam lá, para abrir e olhar.
  */
@@ -11,9 +12,11 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symli
 import { join, resolve } from 'node:path'
 import { FLUXSTACK_VERSION } from '@core/utils/version'
 import { menu } from '../conteudo/menu'
+import { lerIdioma, lerNome, PADRAO } from './idioma'
 
 const raiz = join(import.meta.dir, '..')
-const [pasta = '', ...escolhidas] = process.argv.slice(2)
+const { idioma, resto } = lerIdioma(process.argv.slice(2))
+const [pasta = '', ...escolhidas] = resto
 if (!pasta) throw new Error('uso: testar-tudo.ts <pasta de trabalho> [página...]')
 const trabalho = resolve(pasta)
 mkdirSync(trabalho, { recursive: true })
@@ -37,21 +40,30 @@ const PACOTES: Record<string, string[]> = {
 }
 const ARQUIVOS: Record<string, [de: string, para: string]> = {
   'guias/imagens-e-fontes': ['app/client/public/capa.png', 'app/client/src/pages/quem-somos/capa.png'],
+  'en:guias/imagens-e-fontes': ['app/client/public/capa.png', 'app/client/src/pages/about-us/cover.png'],
 }
+
+const slugDe = (pagina: string) => lerNome(pagina).slug
 
 /** O tutorial é um projeto só, do começo ao fim; as outras páginas não dependem umas das outras. */
 const TUTORIAL = menu.flatMap(({ grupo, paginas }) => (grupo === 'tutorial' ? [...paginas] : []))
 const SOLTAS = menu.flatMap(({ grupo, paginas }) => (grupo === 'tutorial' ? [] : [...paginas] as string[]))
-const grupos = [[...TUTORIAL], ...SOLTAS.map((pagina) => [pagina]), ['en:comece-aqui']].filter(
-  (paginas) => escolhidas.length === 0 || paginas.some((pagina) => escolhidas.includes(pagina)),
+const DO_IDIOMA = [[...TUTORIAL], ...SOLTAS.map((pagina) => [pagina])].map((paginas) =>
+  idioma === PADRAO ? paginas : paginas.map((pagina) => `${idioma}:${pagina}`),
+)
+const grupos = [...DO_IDIOMA, ...(idioma === PADRAO ? [['en:comece-aqui']] : [])].filter(
+  (paginas) =>
+    escolhidas.length === 0 ||
+    paginas.some((pagina) => escolhidas.includes(pagina) || (idioma !== PADRAO && escolhidas.includes(slugDe(pagina)))),
 )
 
 const textoDe = (pagina: string) => {
-  const [slug = '', idioma = 'pt-BR'] = pagina.split(':').reverse()
-  return readFileSync(join(raiz, 'conteudo', idioma, `${slug}.md`), 'utf8')
+  const { slug, idioma: qual } = lerNome(pagina)
+  return readFileSync(join(raiz, 'conteudo', qual, `${slug}.md`), 'utf8')
 }
 const temExemplo = (paginas: string[]) => paginas.some((pagina) => /^(```(ts|tsx|css|sql|json) \S|bun run (make:live|cli generate) )/m.test(textoDe(pagina)))
-const bancoDe = (paginas: string[]) => (paginas.includes('guias/postgres') ? 'postgres' : 'sqlite')
+const ehPostgres = (paginas: string[]) => paginas.some((pagina) => slugDe(pagina) === 'guias/postgres')
+const bancoDe = (paginas: string[]) => (ehPostgres(paginas) ? 'postgres' : 'sqlite')
 
 async function criarMolde(banco: string): Promise<string> {
   const nome = `molde-${banco}`
@@ -86,7 +98,8 @@ async function provar(paginas: string[]): Promise<string> {
   if (!instala) ligarPacotes(molde, projeto)
 
   for (const pagina of paginas) {
-    if (PACOTES[pagina]) await rodar(['bun', 'add', ...PACOTES[pagina]], projeto)
+    const pacotes = PACOTES[slugDe(pagina)]
+    if (pacotes) await rodar(['bun', 'add', ...pacotes], projeto)
     const arquivo = ARQUIVOS[pagina]
     if (arquivo) cpSync(join(raiz, arquivo[0]), join(projeto, arquivo[1]))
   }
@@ -96,9 +109,9 @@ async function provar(paginas: string[]): Promise<string> {
   // O build confere os tipos e os endereços dos links, e monta cada página.
   const passos = [
     ['bun', 'test'],
-    ['bun', 'run', 'build', ...(paginas.includes('guias/postgres') ? ['--skip-type-check'] : [])],
+    ['bun', 'run', 'build', ...(ehPostgres(paginas) ? ['--skip-type-check'] : [])],
   ]
-  if (paginas.includes('guias/postgres')) passos.splice(0, 2, ['bunx', 'tsc', '--noEmit']) // sem um Postgres no ar
+  if (ehPostgres(paginas)) passos.splice(0, 2, ['bunx', 'tsc', '--noEmit']) // sem um Postgres no ar
   for (const passo of passos) await rodar(passo, projeto)
   return saida.trim().split('\n').at(-1) ?? ''
 }
