@@ -7,7 +7,7 @@
  *
  * A pasta de trabalho precisa ficar fora deste repositório. Os projetos continuam lá, para abrir e olhar.
  */
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { FLUXSTACK_VERSION } from '@core/utils/version'
 import { menu } from '../conteudo/menu'
@@ -64,14 +64,26 @@ async function criarMolde(banco: string): Promise<string> {
   return destino
 }
 
+/**
+ * Os pacotes do molde, sem copiar: um atalho para cada um. A pasta é do projeto, porque o build guarda em
+ * `node_modules/.cache` o que já conferiu, e dois builds ao mesmo tempo no mesmo arquivo o estragam.
+ */
+function ligarPacotes(molde: string, projeto: string) {
+  mkdirSync(join(projeto, 'node_modules'))
+  for (const item of readdirSync(join(molde, 'node_modules'), { withFileTypes: true })) {
+    if (!item.isDirectory() || ['.cache', '.vite'].includes(item.name)) continue
+    symlinkSync(join(molde, 'node_modules', item.name), join(projeto, 'node_modules', item.name), 'junction')
+  }
+}
+
 async function provar(paginas: string[]): Promise<string> {
   const molde = await moldes.get(bancoDe(paginas))!
   const projeto = join(trabalho, (paginas[0] ?? '').replace(/[/:]/g, '-'))
-  // recursive apaga a junção de node_modules, e não o que há nela
+  // recursive apaga os atalhos de node_modules, e não o que há neles
   rmSync(projeto, { recursive: true, force: true })
   const instala = paginas.some((pagina) => /(bun add|npm install) /.test(textoDe(pagina)))
   cpSync(molde, projeto, { recursive: true, filter: (caminho) => instala || caminho !== join(molde, 'node_modules') })
-  if (!instala) symlinkSync(join(molde, 'node_modules'), join(projeto, 'node_modules'), 'junction')
+  if (!instala) ligarPacotes(molde, projeto)
 
   for (const pagina of paginas) {
     if (PACOTES[pagina]) await rodar(['bun', 'add', ...PACOTES[pagina]], projeto)
