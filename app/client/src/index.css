@@ -684,6 +684,9 @@ button:disabled {
   border: 1px solid var(--risco);
   background: var(--folha);
 }
+.roda-vazia {
+  min-height: 26rem;
+}
 .roda-linha {
   display: grid;
   grid-template-columns: 6rem repeat(16, minmax(0, 1fr));
@@ -989,6 +992,9 @@ button:disabled {
   }
 }
 @media (max-width: 40rem) {
+  .roda-vazia {
+    min-height: 44rem;
+  }
   /* Dois compassos por linha, para o dedo acertar o quadrado. */
   .roda-linha {
     grid-template-columns: repeat(8, minmax(0, 1fr));

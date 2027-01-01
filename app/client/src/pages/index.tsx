@@ -1,10 +1,9 @@
 import { FLUXSTACK_VERSION } from '@core/utils/version'
 import { Codigo } from '../docs/Codigo'
 import { EnderecoAntigo } from '../docs/EnderecoAntigo'
-import { LivePage } from '../framework/LivePage'
 import type { Metadata } from '../framework/routes'
 import { RscLink } from '../framework/RscLink'
-import { Roda } from '../live/Roda'
+import { RodaQuandoPerto } from '../live/RodaQuandoPerto'
 import { getT, href } from '../messages'
 // O código mostrado é o arquivo que está rodando, e não uma cópia.
 import noServidor from '../../../server/live/LiveRoda.ts?raw'
@@ -55,9 +54,7 @@ export default function Inicio() {
           <h2>{t('rodaTitulo')}</h2>
           <p>{t('rodaTexto')}</p>
         </div>
-        <LivePage>
-          <Roda textos={roda.texts} janela={href('/roda')} />
-        </LivePage>
+        <RodaQuandoPerto textos={roda.texts} janela={href('/roda')} />
       </section>
 
       <section className="palco">
