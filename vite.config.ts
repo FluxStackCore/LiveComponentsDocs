@@ -103,6 +103,8 @@ export default defineConfig({
     sourcemap: clientConfig.build.sourceMaps,
     minify: clientConfig.build.minify,
     assetsDir: clientConfig.build.assetsDir,
+    // Fonte vai sempre num arquivo: dentro do CSS, atrasa a primeira pintura até das páginas que não a usam.
+    assetsInlineLimit: (arquivo) => (arquivo.endsWith('.woff2') ? false : undefined),
     cssCodeSplit: clientConfig.build.cssCodeSplit,
     chunkSizeWarningLimit: clientConfig.build.chunkSizeWarningLimit,
     emptyOutDir: clientConfig.build.emptyOutDir,
