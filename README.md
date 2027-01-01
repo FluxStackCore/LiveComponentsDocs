@@ -32,6 +32,7 @@ Texto em Markdown, com [link para outra página](/docs/guias/api).
 
 - **Página nova:** crie o arquivo e ponha o nome em `conteudo/menu.ts`, que também define a ordem.
 - **Título de seção mudou?** O endereço dela (`#assim`) muda junto. `bun test` acusa os links que quebraram.
+- **Mudou a página em português?** Mude a tradução junto: `bun test` exige as mesmas seções, os mesmos blocos de código e os mesmos links. O endereço de cada seção é o da página em português, nos dois idiomas, e por isso um link `/docs/pagina#secao` se copia como está. Já o código é traduzido, com os nomes de arquivo sempre iguais entre as páginas.
 - **Demonstração:** a lista está em `app/client/src/docs/Demo.tsx`.
 - **Textos dos botões e da página inicial:** `app/client/src/messages/`.
 
@@ -51,6 +52,7 @@ Este comando cria projetos com o `create-fluxstack` do npm, na versão em que o 
 ```bash
 bun scripts/testar-tudo.ts /tmp/provas                       # todas as páginas
 bun scripts/testar-tudo.ts /tmp/provas guias/banco           # só uma
+bun scripts/testar-tudo.ts /tmp/provas --idioma en           # as páginas em inglês
 ```
 
 Os projetos ficam na pasta, para abrir e olhar. Para escrever os blocos num projeto seu, sem conferir nada:

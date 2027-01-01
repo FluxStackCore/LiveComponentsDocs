@@ -1,5 +1,5 @@
 // A busca do site: a mesma função na janela (Ctrl+K) e na página /busca, que funciona sem JavaScript.
-import { criarIds, semAcento, semMarcas, type Pagina } from './leitura'
+import { semAcento, semMarcas, type Pagina } from './leitura'
 
 export interface Trecho {
   slug: string
@@ -24,14 +24,14 @@ export function criarIndice(paginas: Pagina[], originais: Pagina[] = []): Trecho
 }
 
 function lerTrechos(paginas: Pagina[], emPortugues: boolean): Trecho[] {
-  return paginas.flatMap(({ slug, titulo, descricao, corpo }) => {
-    const novoId = criarIds()
+  return paginas.flatMap(({ slug, titulo, descricao, corpo, secoes }) => {
+    let lidas = 0
     const trechos: Trecho[] = [{ slug, pagina: titulo, secao: '', id: '', texto: descricao, emPortugues }]
     let noCodigo = false
     for (const linha of corpo.split('\n')) {
       if (linha.startsWith('```')) noCodigo = !noCodigo
-      const [, nome] = noCodigo ? [] : (/^#{2,3} +(.+)$/.exec(linha) ?? [])
-      if (nome) trechos.push({ slug, pagina: titulo, secao: semMarcas(nome), id: novoId(nome), texto: '', emPortugues })
+      const secao = !noCodigo && /^#{2,3} +\S/.test(linha) ? secoes[lidas++] : undefined
+      if (secao) trechos.push({ slug, pagina: titulo, secao: secao.titulo, id: secao.id, texto: '', emPortugues })
       else if (!linha.startsWith('```')) {
         const atual = trechos.at(-1)
         const limpa = noCodigo ? linha.trim() : semMarcas(linha.replace(/^[\s>|*#-]+/, '').replaceAll('|', ' '))

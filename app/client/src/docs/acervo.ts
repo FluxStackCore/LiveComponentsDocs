@@ -10,10 +10,17 @@ const brutos = {
 export type Idioma = keyof typeof brutos
 const PADRAO: Idioma = 'pt-BR'
 
-const ler = (arquivos: Record<string, string>) =>
-  new Map(Object.entries(arquivos).map(([caminho, bruto]) => [slugDe(caminho), lerPagina(slugDe(caminho), bruto)]))
+function ler(arquivos: Record<string, string>, originais?: Map<string, Pagina>) {
+  return new Map(
+    Object.entries(arquivos).map(([caminho, bruto]) => {
+      const slug = slugDe(caminho)
+      return [slug, lerPagina(slug, bruto, originais?.get(slug))]
+    }),
+  )
+}
 
-const acervo: Record<Idioma, Map<string, Pagina>> = { 'pt-BR': ler(brutos['pt-BR']), en: ler(brutos.en) }
+const originais = ler(brutos[PADRAO])
+const acervo: Record<Idioma, Map<string, Pagina>> = { 'pt-BR': originais, en: ler(brutos.en, originais) }
 
 const ordem = menu.flatMap(({ grupo, paginas }) => paginas.map((slug) => ({ grupo: grupo as Grupo, slug: slug as string })))
 
