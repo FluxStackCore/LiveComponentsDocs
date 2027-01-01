@@ -322,7 +322,7 @@ export function useSala(textos: Textos) {
         }, PERDIDA_MS)
       return true
     },
-    [ver, buscar],
+    [ver, buscar, textos],
   )
 
   /** Guarda em `passos` como voltar atrás. `false` se não mudou nada ou se não coube. */
