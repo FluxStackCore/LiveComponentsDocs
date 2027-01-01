@@ -7,8 +7,8 @@
  * Opções: --listar mostra os comandos; --comandos roda os que não são `sozinho` nem ficam no ar (`bun run dev`).
  * Falha se um bloco de código não diz de que arquivo é, ou se uma mudança não encontra as linhas que troca.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join, resolve } from 'node:path'
 import { lerBlocos, lerMudanca, type Linha } from '../app/client/src/docs/blocos'
 
 const opcoes = process.argv.slice(2).filter((parte) => parte.startsWith('--'))
@@ -39,6 +39,15 @@ function mudar(texto: string, linhas: Linha[], onde: string): string {
     if (vezes !== 1) throw new Error(`${onde}: o trecho aparece ${vezes} vezes no arquivo:\n${antes}`)
     return `\n${atual}\n`.replace(`\n${antes}\n`, () => `\n${depois}\n`).slice(1, -1)
   }, texto)
+}
+
+/** Cada migração tem o seu número: repetir um que o projeto já traz deixa a ordem por conta do alfabeto. */
+function conferirNumero(destino: string, onde: string) {
+  const nome = basename(destino)
+  const numero = /^\d+_/.exec(nome)?.[0]
+  if (!numero || basename(dirname(destino)) !== 'migrations') return
+  const igual = readdirSync(dirname(destino)).find((outro) => outro !== nome && outro.startsWith(numero))
+  if (igual) throw new Error(`${onde}: o projeto já tem ${igual}, com o mesmo número`)
 }
 
 let arquivos = 0
@@ -78,6 +87,7 @@ for (const pagina of paginas) {
       writeFileSync(destino, mudar(ler(arquivo), lerMudanca(codigo), onde))
     } else {
       mkdirSync(dirname(destino), { recursive: true })
+      conferirNumero(destino, onde)
       writeFileSync(destino, `${codigo}\n`)
     }
     vistos.add(arquivo)
