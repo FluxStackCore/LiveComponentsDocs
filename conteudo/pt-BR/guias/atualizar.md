@@ -8,7 +8,7 @@ O framework é um pacote, o `fluxstack`. Os arquivos de `app/` e `config/` são 
 | O que saiu | Comando | Mexe nos seus arquivos? |
 | --- | --- | --- |
 | Uma correção: da 1.27.0 para a 1.27.1 | `bun update fluxstack` | Não. Só no `package.json` e no `bun.lock` |
-| Uma versão nova: da 1.27 para a 1.28 | `bunx create-fluxstack@latest upgrade` | Pode mexer, num branch separado |
+| Uma versão nova: da 1.27 para a 1.28 | O `upgrade`, [logo abaixo](#uma-versao-nova) | Pode mexer, num branch separado |
 
 O `bun update` nunca pula para uma versão nova sozinho: o projeto pede o pacote com `~`, que aceita a 1.27.1 e não a 1.28. Se mesmo assim os dois não combinarem, `bun run dev` e `bun run build` param e dizem o comando a rodar.
 
