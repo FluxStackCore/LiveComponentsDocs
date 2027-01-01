@@ -3,7 +3,7 @@ titulo: Start here
 descricao: In five minutes, a running project and a poll that changes on everyone's screen. Then, the road to a live site.
 ---
 
-FluxStack takes you from `create` to a live site with login, database and real time already in place. These docs are for version **1.27.0**, in which the framework is no longer copied into your project: it is a package now, and a fix arrives with `bun update fluxstack`. See [what else changed](/docs/novidades) (in Portuguese, for now).
+FluxStack takes you from `create` to a live site with login, database and real time already in place. These docs are for version **1.27.0**, in which the framework is no longer copied into your project: it is a package now, and a fix arrives with `bun update fluxstack`. See [what else changed](/docs/novidades).
 
 All you need is [Bun](https://bun.sh/docs/installation) 1.2 or newer.
 
@@ -99,7 +99,7 @@ export default function PollPage() {
 The server picks up the new class by itself. Open `/poll` in two windows and vote.
 
 > [!NOTA]
-> This poll lives in memory and starts over when the last person leaves. To keep the votes, save them to a database inside the action.
+> This poll lives in memory and starts over when the last person leaves. To keep the votes, save them to the [database](/docs/guias/banco) inside the action.
 
 ## 4. From project to live site
 
@@ -131,5 +131,7 @@ docker run -p 3000:3000 -v data:/app/data -v uploads:/app/uploads my-site
 
 ## Next step
 
-- Learn by building: the [tutorial](/docs/tutorial/1-projeto) makes a complete app (in Portuguese, for now).
-- Coming from Next.js? See [what changes](/docs/vindo-do-next) (in Portuguese, for now).
+- Want to learn by building? The [tutorial](/docs/tutorial/1-projeto) makes a complete app.
+- Want to understand first? Read [How it works](/docs/como-funciona).
+- Coming from Next.js? See [what changes](/docs/vindo-do-next).
+- Already have a FluxStack project? [Update it](/docs/guias/atualizar#da-1-26-para-a-1-27).
