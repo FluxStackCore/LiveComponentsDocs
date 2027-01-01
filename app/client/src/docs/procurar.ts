@@ -8,22 +8,30 @@ export interface Trecho {
   secao: string
   id: string
   texto: string
+  /** A página ainda não foi traduzida, e o texto está em português. */
+  emPortugues: boolean
 }
 
 export interface Resultado extends Trecho {
   resumo: string
 }
 
-/** Um trecho por seção, para o resultado abrir no lugar certo. */
-export function criarIndice(paginas: Pagina[]): Trecho[] {
+/** Um trecho por seção, para o resultado abrir no lugar certo. Sem tradução, vale a página em português, como no site. */
+export function criarIndice(paginas: Pagina[], originais: Pagina[] = []): Trecho[] {
+  const traduzidas = new Set(paginas.map(({ slug }) => slug))
+  const faltam = originais.filter(({ slug }) => !traduzidas.has(slug))
+  return [...lerTrechos(paginas, false), ...lerTrechos(faltam, true)]
+}
+
+function lerTrechos(paginas: Pagina[], emPortugues: boolean): Trecho[] {
   return paginas.flatMap(({ slug, titulo, descricao, corpo }) => {
     const novoId = criarIds()
-    const trechos: Trecho[] = [{ slug, pagina: titulo, secao: '', id: '', texto: descricao }]
+    const trechos: Trecho[] = [{ slug, pagina: titulo, secao: '', id: '', texto: descricao, emPortugues }]
     let noCodigo = false
     for (const linha of corpo.split('\n')) {
       if (linha.startsWith('```')) noCodigo = !noCodigo
       const [, nome] = noCodigo ? [] : (/^#{2,3} +(.+)$/.exec(linha) ?? [])
-      if (nome) trechos.push({ slug, pagina: titulo, secao: semMarcas(nome), id: novoId(nome), texto: '' })
+      if (nome) trechos.push({ slug, pagina: titulo, secao: semMarcas(nome), id: novoId(nome), texto: '', emPortugues })
       else if (!linha.startsWith('```')) {
         const atual = trechos.at(-1)
         const limpa = noCodigo ? linha.trim() : semMarcas(linha.replace(/^[\s>|*#-]+/, '').replaceAll('|', ' '))
@@ -48,7 +56,9 @@ export function buscar(indice: Trecho[], pergunta: string, limite = 12): Resulta
   const termos = longos.length > 0 ? longos : todos
   if (termos.length === 0) return []
   const achados = indice.flatMap((trecho) => {
-    const [pagina, secao, texto] = [semAcento(trecho.pagina), semAcento(trecho.secao), semAcento(trecho.texto)]
+    // O endereço também é nome da página: "novidades" acha "O que há na 1.26".
+    const nome = trecho.secao ? trecho.pagina : `${trecho.pagina} ${trecho.slug.split('/').at(-1)}`
+    const [pagina, secao, texto] = [semAcento(nome), semAcento(trecho.secao), semAcento(trecho.texto)]
     let pontos = 0
     for (const termo of termos) {
       const nota =

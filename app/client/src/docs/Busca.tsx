@@ -126,9 +126,12 @@ export function Busca({ textos, base }: { textos: TextsOf<'busca'>; base: string
                 ir(achado)
               }}
             >
-              <strong>{achado.secao || achado.pagina}</strong>
-              {achado.secao && <span> {achado.pagina}</span>}
-              <small>{achado.resumo}</small>
+              <span lang={achado.emPortugues ? 'pt-BR' : undefined}>
+                <strong>{achado.secao || achado.pagina}</strong>
+                {achado.secao && ` ${achado.pagina}`}
+              </span>
+              {achado.emPortugues && <em> {t('emPortugues')}</em>}
+              <small lang={achado.emPortugues ? 'pt-BR' : undefined}>{achado.resumo}</small>
             </a>
           ))}
         </div>

@@ -301,6 +301,15 @@ button:disabled {
 .busca-lista small {
   color: var(--tinta-2);
 }
+.busca-lista em,
+.pagina-busca li em {
+  margin-left: 0.6rem;
+  color: var(--tinta-2);
+  font-size: 0.85rem;
+}
+.busca-lista strong {
+  color: var(--tinta);
+}
 .busca-lista small {
   display: block;
   overflow: hidden;

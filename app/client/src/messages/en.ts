@@ -29,6 +29,7 @@ export default {
     falhou: 'Search could not be loaded. Check your connection.',
     dica: '↑ ↓ to choose, Enter to open',
     achados: { one: '{count} result', other: '{count} results' },
+    emPortugues: 'in Portuguese',
     titulo: 'Search',
     botao: 'Search',
     fechar: 'Close',

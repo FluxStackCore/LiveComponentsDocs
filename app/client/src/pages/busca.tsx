@@ -13,7 +13,7 @@ export const cache = false
 export default function PaginaDeBusca() {
   const t = getT('busca')
   const texto = (pageRequest().searchParams.get('q') ?? '').slice(0, 100)
-  const achados = buscar(criarIndice(escritasEm(getLang())), texto, 30)
+  const achados = buscar(criarIndice(escritasEm(getLang()), escritasEm('pt-BR')), texto, 30)
   return (
     <div className="texto pagina-busca">
       <h1>{t('titulo')}</h1>
@@ -23,10 +23,13 @@ export default function PaginaDeBusca() {
       </form>
       {texto && <p>{achados.length > 0 ? t('achados', { count: achados.length }) : t('nada', { texto })}</p>}
       <ol>
-        {achados.map(({ slug, id, pagina, secao, resumo }) => (
+        {achados.map(({ slug, id, pagina, secao, resumo, emPortugues }) => (
           <li key={`${slug}#${id}`}>
-            <RscLink href={href(`/docs/${slug}${id ? `#${id}` : ''}`)}>{secao ? `${pagina}: ${secao}` : pagina}</RscLink>
-            <p>{resumo}</p>
+            <RscLink href={href(`/docs/${slug}${id ? `#${id}` : ''}`)} lang={emPortugues ? 'pt-BR' : undefined}>
+              {secao ? `${pagina}: ${secao}` : pagina}
+            </RscLink>
+            {emPortugues && <em> {t('emPortugues')}</em>}
+            <p lang={emPortugues ? 'pt-BR' : undefined}>{resumo}</p>
           </li>
         ))}
       </ol>

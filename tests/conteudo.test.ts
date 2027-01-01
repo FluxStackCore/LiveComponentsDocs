@@ -69,3 +69,18 @@ it('a busca acha sem acento e abre na seção certa', () => {
   expect(buscar(criarIndice(paginas), 'esqueci a senha')[0]).toMatchObject({ slug: 'guias/contas' })
   expect(buscar(criarIndice(paginas), 'xyzzy')).toEqual([])
 })
+
+it('a busca acha a página pelo nome que está no endereço', () => {
+  expect(buscar(criarIndice(paginas), 'novidades')[0]).toMatchObject({ slug: 'novidades', id: '' })
+})
+
+it('a busca em inglês acha também o que ainda não foi traduzido, e avisa', () => {
+  const indice = criarIndice(traducoes, paginas)
+  for (const termo of ['testLive', 'websocket', 'defineProxy']) {
+    expect(buscar(indice, termo)[0]).toMatchObject({ emPortugues: true })
+  }
+  expect(new Set(indice.map(({ slug }) => slug)).size).toBe(paginas.length)
+  for (const { slug } of traducoes) {
+    expect(indice.filter((trecho) => trecho.slug === slug && trecho.emPortugues)).toEqual([])
+  }
+})

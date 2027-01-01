@@ -25,6 +25,7 @@ export default {
     falhou: 'Não deu para carregar a busca. Confira a conexão.',
     dica: '↑ ↓ para escolher, Enter para abrir',
     achados: { one: '{count} resultado', other: '{count} resultados' },
+    emPortugues: 'em português',
     titulo: 'Busca',
     botao: 'Buscar',
     fechar: 'Fechar',
