@@ -56,7 +56,7 @@ São duas perguntas diferentes:
 | Rota | Responde | Quem usa |
 | --- | --- | --- |
 | `/api/health` | O processo está vivo. Traz a versão e o tempo no ar | O seu monitor |
-| `/api/ready` | Ele consegue atender: 503 se uma conferência falhar, ou se está desligando | A plataforma, antes de mandar visitas |
+| `/api/ready` | Ele consegue atender: 503 se uma conferência falhar, se falta um pacote, ou se está desligando | A plataforma, antes de mandar visitas |
 
 Com banco, a conferência dele já vem ligada. Para outra, em `app/server/index.ts`:
 

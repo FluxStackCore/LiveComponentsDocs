@@ -54,6 +54,7 @@ export const menu = [
       'referencia/configuracao',
       'referencia/linha-de-comando',
       'referencia/pastas',
+      'versao-1-26',
     ],
   },
 ] as const

@@ -3,7 +3,7 @@ titulo: Limites conhecidos
 descricao: O que o FluxStack não faz, ou ainda não foi testado. Leia antes de escolher.
 ---
 
-Todo framework tem limites. Estes são os nossos na versão 1.26.0.
+Todo framework tem limites. Estes são os nossos na versão 1.27.0.
 
 ## Um servidor
 
@@ -51,6 +51,11 @@ O servidor não roda no Node.js. Se for o seu caso, os Live Components [funciona
 - **`defaultState` precisa ser escrito por extenso.** Ele é copiado para o navegador, e uma constante importada para o build.
 - **Mudar por dentro não avisa.** `this.state.lista.push(x)` não chega às telas; `this.state.lista = [...this.state.lista, x]` chega.
 - **`emit` numa sala avisa os outros, e não quem chamou.** Use `{ includeSelf: true }` para incluir.
+
+## O framework
+
+- **Mudar o framework custa.** Ele é um pacote, e o que você altera nele com `bun patch` [vale para uma versão só](/docs/guias/atualizar#quando-nada-disso-serve). Plugins, o `.env` e as molduras das páginas cobrem o que costuma ser preciso.
+- **Só a versão mais recente recebe correção.** Não há versão de suporte longo.
 
 ## Maturidade
 

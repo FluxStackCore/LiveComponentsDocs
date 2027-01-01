@@ -23,7 +23,6 @@ Confira antes de migrar:
 | Imagem convertida na hora do pedido | Só no build, e só as do repositório |
 | `opengraph-image.tsx` | Não há. Aponte para um arquivo |
 | Bibliotecas que importam `next/*` | Não rodam |
-| Framework em `node_modules` | Copiado no projeto, em `core/`. Atualizar é um merge, [feito por um comando](/docs/guias/atualizar) |
 
 ## O que muda de nome
 
@@ -51,6 +50,7 @@ Confira antes de migrar:
 | `next/image`, `next/script` | `<Image>` e `<Script>`, de `framework/` |
 | `typedRoutes` | Já vem ligado |
 | `NEXT_PUBLIC_` | `VITE_` |
+| `npm install next@latest` | `bun update fluxstack` para uma correção. Numa versão nova, [um comando](/docs/guias/atualizar) que traz também o que mudou nos arquivos do modelo |
 
 ## O que já vem
 
@@ -83,7 +83,7 @@ O mesmo catálogo escrito dos dois jeitos, lado a lado, está no [guia do reposi
 
 ## Desempenho medido
 
-O mesmo app foi feito nos dois e medido em 30 de dezembro de 2026, antes da 1.26, com o FluxStack 1.25 em desenvolvimento e o Next.js 16.5.3. **Cuidado ao ler:** foi numa máquina só, com Windows, cliente e servidor em `localhost`, e quem mediu foi o próprio projeto. A comparação não foi refeita com a 1.26. Serve de ordem de grandeza. Meça com o seu app.
+O mesmo app foi feito nos dois e medido em 30 de dezembro de 2026, antes da 1.26, com o FluxStack 1.25 em desenvolvimento e o Next.js 16.5.3. **Cuidado ao ler:** foi numa máquina só, com Windows, cliente e servidor em `localhost`, e quem mediu foi o próprio projeto. A comparação não foi refeita com a 1.26 nem com a 1.27. Serve de ordem de grandeza. Meça com o seu app.
 
 | Medida | FluxStack (Bun) | Next.js (Node.js) | Next.js (Bun) |
 | --- | --- | --- | --- |

@@ -49,7 +49,7 @@ bun run cli generate controller pagamento --dry-run
 
 | Comando | O que cria |
 | --- | --- |
-| `make:live Nome` | Live Component: a classe e a tela. `--type` é `basic`, `counter`, `form` ou `chat`. Até a 1.25, chamava-se `make:component` |
+| `make:live Nome` | Live Component: a classe e a tela. `--type` é `basic`, `counter`, `form` ou `chat`. O nome antigo, `make:component`, saiu na 1.27 |
 | `cli generate route nome` | Uma rota em `app/server/routes/`. Falta registrar com `.use()` |
 | `cli generate component Nome` | Um componente React comum. Com `--template page`, uma página |
 | `cli generate controller nome` | As regras, em quatro arquivos: controller, serviço, repositório e schema |
@@ -79,8 +79,9 @@ As migrações não têm comando: rodam quando o servidor liga.
 
 | Comando | O que faz |
 | --- | --- |
-| `bun run cli upgrade --dry-run` | Mostra o que mudaria |
-| `bun run cli upgrade` | Atualiza num branch novo |
+| `bun update fluxstack` | Traz uma correção, como a 1.27.1. Não mexe nos seus arquivos |
+| `bun run cli upgrade --dry-run` | Mostra o que uma versão nova, como a 1.28, mudaria |
+| `bun run cli upgrade` | Passa para ela, num branch novo |
 | `bun run cli upgrade --continue` | Segue depois de resolver conflitos |
 
-Veja [Atualizar o FluxStack](/docs/guias/atualizar).
+Num projeto da 1.24 ou de antes, use `bunx create-fluxstack@latest upgrade`. Veja [Atualizar o FluxStack](/docs/guias/atualizar).

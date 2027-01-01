@@ -16,6 +16,29 @@ export const assinatura = `${appConfig.name} ${appConfig.version}`
 > [!ATENCAO]
 > O que começa com `VITE_` vai para o navegador, no build. Nunca ponha um segredo ali.
 
+## A sua configuração
+
+Um valor do seu projeto ganha um arquivo em `config/`. O tipo, o padrão e a conferência ficam num lugar só:
+
+```ts config/loja.config.ts
+import { config, defineConfig } from '@core/config/define'
+
+export const lojaConfig = defineConfig({
+  frete: config.number('LOJA_FRETE', 20),
+})
+```
+
+Exporte-o de `config/index.ts`, e um valor errado impede o servidor de ligar, como os outros:
+
+```ts config/index.ts mudar
+ export { appConfig } from './system/app.config'
++export { lojaConfig } from './loja.config'
+```
+
+No código: `import { lojaConfig } from '@config'`.
+
+As configurações abaixo são do framework. Os campos moram no pacote, e daqui você muda o **valor**, no `.env`. Trocar uma delas em `config/index.ts` não tem efeito: o framework não lê de lá.
+
 ## App e servidor
 
 | Variável | Padrão | O que faz |
@@ -107,4 +130,4 @@ O projeto já vem com proteção contra envio forjado (CSRF), que as variáveis 
 
 ## Lista completa
 
-São mais de cem. Uma variável antiga que não muda nada é listada quando o servidor liga. Todas estão na [referência do repositório](https://github.com/FluxStackCore/FluxStack/blob/main/LLMD/config/environment-vars.md), e cada uma é declarada em `config/system/`.
+São mais de cem. Uma variável antiga que não muda nada é listada quando o servidor liga. Todas estão na [referência do repositório](https://github.com/FluxStackCore/FluxStack/blob/main/LLMD/config/environment-vars.md), e cada uma é declarada em `node_modules/fluxstack/config/system/`.

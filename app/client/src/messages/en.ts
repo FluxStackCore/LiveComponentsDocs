@@ -62,7 +62,7 @@ export default {
     titulo: 'Write a class on the server. Every screen keeps up.',
     texto:
       'FluxStack is a TypeScript framework for Bun: pages, API and real time in one project. It takes you from create to a live site with login, database and deployment already in place.',
-    versao: 'Version {versao}: what is new',
+    versao: 'Version {versao}: the framework is now a package, and a fix takes one command',
     comecar: 'Start here',
     tutorial: 'Take the tutorial',
     rodaTitulo: 'The roda',

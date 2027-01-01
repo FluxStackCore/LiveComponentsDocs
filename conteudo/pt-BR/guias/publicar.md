@@ -71,6 +71,17 @@ docker compose up -d --build
 
 `dist/` leva também uma cópia do seu `.env`. Contém segredos: não a publique em lugar aberto.
 
+### Só a pasta dist, sem Docker
+
+Algumas bibliotecas não cabem no build. Dentro de `dist/`, no servidor, instale-as antes de ligar:
+
+```bash sozinho
+bun install --production
+bun index.js
+```
+
+Sem a primeira linha o servidor liga, diz no log o que falta, e `/api/ready` responde 503. Publicar a pasta do projeto inteira, como abaixo, não pede isso.
+
 ## Com systemd, sem Docker
 
 No servidor, com o projeto em `/srv/meusite`, as dependências instaladas e o build feito:

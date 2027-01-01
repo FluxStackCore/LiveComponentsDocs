@@ -1,6 +1,6 @@
 ---
 titulo: Pastas do projeto
-descricao: O que há em cada pasta, o que é seu e o que é do framework.
+descricao: O que há em cada pasta do projeto. O framework não está nelas: é um pacote.
 ---
 
 ```text
@@ -14,7 +14,7 @@ meu-app/
 │   │       ├── components/  cabeçalho do site e seus componentes
 │   │       ├── hooks/       useSessionUser e os seus
 │   │       ├── lib/         eden-api, o cliente tipado da API
-│   │       ├── framework/   links, imagens, navegação
+│   │       ├── framework/   a moldura das páginas ao vivo, e atalhos para o pacote
 │   │       └── index.css    Tailwind e o seu CSS
 │   ├── server/
 │   │   ├── index.ts         liga os plugins e o servidor
@@ -28,19 +28,25 @@ meu-app/
 │   │   └── proxy.ts         regras de pedido, se você criar
 │   └── shared/              o que os dois lados usam
 ├── config/                  configurações, lidas do .env
-├── core/                    o framework
 ├── plugins/                 plugins seus
 ├── tests/                   testes
+├── package.json             dependências, com o pacote fluxstack
+├── vite.config.ts           opções do build
 └── Dockerfile               a imagem de produção
 ```
 
 ## O que é seu
 
-Tudo em `app/`, `config/`, `plugins/` e `tests/`, inclusive o cabeçalho, em `components/SiteHeader.tsx`, e as telas de login. A exceção é `app/client/src/framework/`: dá para editar, mas ela muda nas atualizações, e as suas mudanças entram num merge.
+Tudo o que está aí em cima, inclusive o cabeçalho, em `components/SiteHeader.tsx`, e as telas de login.
+
+Em duas pastas, a maior parte dos arquivos tem uma linha só, que aponta para o framework. Eles existem para os seus imports ficarem curtos, e não há o que mudar neles:
+
+- **`app/client/src/framework/`.** As exceções são `LivePage.tsx` e `LiveShell.tsx`, a moldura das páginas com tempo real: são suas, mude à vontade.
+- **`config/system/`.** A exceção é `swagger.config.ts`, com os textos de `/swagger`. As configurações do seu projeto vão [em `config/`](/docs/referencia/configuracao#a-sua-configuracao).
 
 ## O que é do framework
 
-`core/`. Leia para entender, mas não edite: uma mudança ali complica cada atualização.
+O pacote `fluxstack`, em `node_modules/fluxstack/`. É TypeScript legível, sem compilar: "ir para a definição", no editor, abre o arquivo certo. Leia para entender, mas não edite: a próxima instalação desfaz a mudança. Precisa de outro comportamento? Veja [para onde levar](/docs/guias/atualizar#se-voce-mudou-o-framework).
 
 ## Atalhos de importação
 
@@ -50,9 +56,9 @@ Tudo em `app/`, `config/`, `plugins/` e `tests/`, inclusive o cabeçalho, em `co
 | `@client/` | `app/client/` |
 | `@shared/` | `app/shared/` |
 | `@config` | `config/` |
-| `@core/` | `core/` |
+| `@core/` | `node_modules/fluxstack/` |
 | `@/` | A raiz do projeto |
 
 ## Fora do Git
 
-`.env`, `data/` (o banco), `uploads/`, `dist/`, `logs/` e o que o framework gera ao ligar.
+Todo `.env`, menos o `.env.example`; `data/` (o banco), `uploads/`, `dist/`, `logs/` e `.fluxstack/`, com o que o framework gera: a lista dos componentes e a dos endereços.

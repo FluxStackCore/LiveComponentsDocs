@@ -9,6 +9,14 @@ descricao: A mensagem que apareceu, o motivo e o que fazer.
 
 Há outro servidor na porta. Feche-o, ou use outra: `bun run dev --port 4000`. Ao rodar dois projetos juntos, mude também a porta do Vite, com `VITE_PORT`.
 
+### "O pacote fluxstack instalado é o ..., e os arquivos deste projeto são da ...: não funcionam juntos"
+
+O pacote mudou de versão sem os arquivos do projeto, ou o contrário. A mensagem traz os comandos: um leva o projeto à versão nova, o outro volta o pacote à do projeto. Veja [os dois jeitos de atualizar](/docs/guias/atualizar).
+
+### "make:component saiu na 1.27.0"
+
+Use `make:live`, com as mesmas opções.
+
 ### Uma migração com erro
 
 O servidor não liga, e a mensagem diz o arquivo. Nada dele ficou no banco: corrija e ligue de novo. Se o arquivo **já tinha sido aplicado** antes, editar não adianta: escreva [outro](/docs/guias/banco#mudar-uma-tabela).
@@ -21,7 +29,7 @@ Nenhum impede de ligar. Falta de `LIVE_STATE_SECRET` ou `RSC_ACTIONS_KEY`: veja 
 
 ### "Código do servidor no navegador"
 
-Uma tela `'use client'` importou um valor de `app/server/`, `config/` ou de um módulo do Bun. Esse código iria para todo visitante. Escolha:
+Uma tela `'use client'` importou um valor de `app/server/`, `config/` ou de um módulo do Bun. Esse código iria para todo visitante. O mesmo vale para um web worker, um `url(...)` de CSS ou o `index.html` que aponte para lá. Escolha:
 
 - É só um tipo? `import type { Produto } from '@server/produtos'`.
 - É uma constante usada dos dois lados? Mova para `app/shared/`.
@@ -94,6 +102,6 @@ Em produção o cookie só vale com HTTPS, a não ser em `localhost`. Ponha o HT
 
 ### O contêiner fica `unhealthy`
 
-Ele pergunta em `/api/ready`. Uma conferência falhou, e o motivo está no log: em geral, o banco, ou um volume em que o usuário 1001 não pode gravar.
+Ele pergunta em `/api/ready`. Uma conferência falhou, e o motivo está no log: em geral, o banco, ou um volume em que o usuário 1001 não pode gravar. Se a resposta traz `"pacotes": "failed"`, faltou [instalar o que `dist/` pede](/docs/guias/publicar#so-a-pasta-dist-sem-docker).
 
 Não achou? [Abra uma issue](https://github.com/FluxStackCore/FluxStack/issues) com a mensagem inteira e a versão.

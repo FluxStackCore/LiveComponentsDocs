@@ -90,4 +90,4 @@ A conexão usa **SSE** (o servidor manda por uma resposta que não termina, e o 
 | `this.$auth` | Vê quem entrou, mas não muda |
 
 > [!ATENCAO]
-> Sem `updatableFields`, o navegador **não grava campo nenhum**: só as ações mudam o estado. Foi uma mudança da 1.26; antes, sem a lista, ele gravava todos. Declare-a sempre, mesmo vazia: `static updatableFields = [] as const`.
+> Sem `updatableFields`, o navegador **não grava campo nenhum**: só as ações mudam o estado. Até a 1.25, sem a lista, ele gravava todos. Declare-a sempre, mesmo vazia: `static updatableFields = [] as const`.

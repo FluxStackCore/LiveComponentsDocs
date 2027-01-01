@@ -3,7 +3,7 @@ titulo: Comece aqui
 descricao: Em cinco minutos, um projeto rodando e uma votação que muda na tela de todo mundo. Depois, o caminho até o site no ar.
 ---
 
-O FluxStack leva você do `create` ao site no ar com login, banco e tempo real já prontos. Esta documentação é da versão **1.26.0**; veja [o que ela trouxe](/docs/novidades).
+O FluxStack leva você do `create` ao site no ar com login, banco e tempo real já prontos. Esta documentação é da versão **1.27.0**, em que o framework deixou de ser copiado para o projeto: agora é um pacote, e uma correção chega com `bun update fluxstack`. Veja [o que mais mudou](/docs/novidades).
 
 Você precisa só do [Bun](https://bun.sh/docs/installation), versão 1.2 ou mais nova.
 
@@ -17,7 +17,7 @@ bun run dev
 
 Se o terminal perguntar como montar as páginas, escolha **SSR**, que é o padrão.
 
-Abra `http://localhost:3000`. É um app de exemplo com contadores, chat, formulário, login e blog. Prefere começar sem eles? Acrescente `--empty`. A API está documentada em `http://localhost:3000/swagger`.
+O projeto tem só o que é seu: páginas, rotas e configurações. Abra `http://localhost:3000`. É um app de exemplo com contadores, chat, formulário, login e blog. Prefere começar sem eles? Acrescente `--empty`. A API está documentada em `http://localhost:3000/swagger`.
 
 ## 2. Criar uma página
 
@@ -134,3 +134,4 @@ docker run -p 3000:3000 -v dados:/app/data -v envios:/app/uploads meu-site
 - Quer aprender fazendo? O [tutorial](/docs/tutorial/1-projeto) constrói um app inteiro.
 - Quer entender primeiro? Leia [Como funciona](/docs/como-funciona).
 - Já usa Next.js? Veja [o que muda](/docs/vindo-do-next).
+- Já tem um projeto FluxStack? [Atualize](/docs/guias/atualizar#da-1-26-para-a-1-27).

@@ -86,9 +86,9 @@ bun run dev
 | `app/client/src/live/` | As telas de tempo real |
 | `app/server/` | Rotas da API, login, banco e as classes de tempo real |
 | `config/` | As configurações, lidas do `.env` e conferidas ao ligar |
-| `core/` | O próprio framework. Leia à vontade, mas não mude |
+| `tests/` | Os testes |
 
-O framework fica copiado no projeto. Quando algo surpreender, "ir para a definição" no editor mostra a resposta.
+O framework não está entre elas: é o pacote `fluxstack`, em `node_modules`, e [se atualiza como qualquer outro](/docs/guias/atualizar). Ele vem em TypeScript, sem compilar. Quando algo surpreender, "ir para a definição" no editor mostra a resposta.
 
 ## Confira
 

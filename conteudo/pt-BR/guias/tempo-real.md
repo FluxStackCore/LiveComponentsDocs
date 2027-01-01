@@ -173,7 +173,7 @@ export function Ficha() {
 Escreva com espaços sobrando e saia do campo: quem limpa é o servidor. Para mandar enquanto a pessoa digita, use `{ syncOn: 'change', debounce: 300 }`.
 
 > [!ATENCAO]
-> Sem o campo em `updatableFields`, o texto digitado **não chega ao servidor**. Nenhum teste de tipo acusa. No desenvolvimento, a tela e o terminal mostram a linha a escrever. Foi a mudança da 1.26 que mais afeta quem [atualiza](/docs/guias/atualizar#para-a-1-26).
+> Sem o campo em `updatableFields`, o texto digitado **não chega ao servidor**. Nenhum teste de tipo acusa. No desenvolvimento, a tela e o terminal mostram a linha a escrever. É a mudança que mais afeta quem [vem da 1.25 ou de antes](/docs/guias/atualizar#quem-vem-da-1-25-ou-de-antes).
 
 ## Erros
 
