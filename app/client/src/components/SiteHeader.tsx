@@ -11,6 +11,7 @@ const LINKS = [
   { chave: 'tutorial', href: '/docs/tutorial/1-projeto', dentro: /^\/docs\/tutorial/ },
   { chave: 'guias', href: '/docs/guias/paginas', dentro: /^\/docs\/guias/ },
   { chave: 'referencia', href: '/docs/referencia/paginas', dentro: /^\/docs\/referencia/ },
+  { chave: 'estudio', href: '/estudio', dentro: /^\/estudio/ },
 ] as const
 
 export function SiteHeader() {

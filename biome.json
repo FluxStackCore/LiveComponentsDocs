@@ -58,6 +58,10 @@
         "noUnusedImports": "error",
         "noUnusedPrivateClassMembers": "error",
         "noUnusedVariables": "error",
+        "useExhaustiveDependencies": {
+          "level": "warn",
+          "options": { "hooks": [{ "name": "useAtual", "stableResult": true }] }
+        },
         "noComponentHookFactories": "off"
       },
       "nursery": {

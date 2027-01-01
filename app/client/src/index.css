@@ -966,6 +966,9 @@ button:disabled {
   .topo .marca {
     margin-right: auto;
   }
+  .topo nav a {
+    white-space: nowrap;
+  }
   .topo nav {
     order: 1;
     width: 100%;

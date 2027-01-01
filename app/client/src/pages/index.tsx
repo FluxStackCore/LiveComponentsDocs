@@ -60,6 +60,18 @@ export default function Inicio() {
         </LivePage>
       </section>
 
+      <section className="palco">
+        <div className="palco-texto">
+          <h2>{t('estudioTitulo')}</h2>
+          <p>{t('estudioTexto')}</p>
+        </div>
+        <p className="acoes">
+          <RscLink href={href('/estudio')} className="botao">
+            {t('estudioAbrir')}
+          </RscLink>
+        </p>
+      </section>
+
       <section>
         <h2>{t('comoTitulo')}</h2>
         <p className="largura-texto">{t('comoTexto')}</p>
