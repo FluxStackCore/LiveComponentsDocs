@@ -4,6 +4,7 @@ import type { Href } from '@core/utils/href'
 
 export const PAGINAS_ANTIGAS: Record<string, Href> = {
   home: '/',
+  roda: '/',
   'api-test': '/docs/guias/api',
   form: '/docs/guias/tempo-real#campos-de-formulario',
   counter: '/docs/guias/tempo-real',
