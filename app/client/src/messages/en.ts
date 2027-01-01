@@ -109,8 +109,8 @@ export default {
     caminhosTitulo: 'Where to go',
   },
   quadro: {
-    ana: "Ana's screen",
-    bia: "Bia's screen",
+    tela1: 'Screen 1',
+    tela2: 'Screen 2',
     voce: 'Your screen',
     limpar: 'Clear',
     desenhe: 'Draw above with your mouse or finger.',

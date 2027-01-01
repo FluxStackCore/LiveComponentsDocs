@@ -102,8 +102,8 @@ export default {
     caminhosTitulo: 'Por onde ir',
   },
   quadro: {
-    ana: 'Tela da Ana',
-    bia: 'Tela da Bia',
+    tela1: 'Tela 1',
+    tela2: 'Tela 2',
     voce: 'Sua tela',
     limpar: 'Limpar',
     desenhe: 'Desenhe aqui em cima com o mouse ou com o dedo.',

@@ -55,8 +55,8 @@ export function Quadro({ textos, endereco }: { textos: TextsOf<'quadro'>; endere
   return (
     <div className="quadro">
       <div className="quadro-telas">
-        <Tela codigo={codigo} quem={t('ana')} cor={1} limpar={t('limpar')} exemplo={exemplo} aoVer={viagem.ver} />
-        <Tela codigo={codigo} quem={t('bia')} cor={3} limpar={t('limpar')} aoVer={viagem.ver} />
+        <Tela codigo={codigo} quem={t('tela1')} cor={1} limpar={t('limpar')} exemplo={exemplo} aoVer={viagem.ver} />
+        <Tela codigo={codigo} quem={t('tela2')} cor={3} limpar={t('limpar')} aoVer={viagem.ver} />
       </div>
       <output className="quadro-viagem">{viagem.ms === null ? t('desenhe') : t('viagem', { ms: viagem.ms })}</output>
       <Convite codigo={codigo} endereco={endereco} textos={textos} />
