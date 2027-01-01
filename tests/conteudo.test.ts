@@ -39,6 +39,11 @@ it('os links entre páginas existem, com a seção', () => {
   expect(quebrados).toEqual([])
 })
 
+it('nenhuma página depende de um arquivo deste repositório no GitHub: o link quebra enquanto ele não for enviado', () => {
+  const links = [...paginas, ...traducoes].filter(({ corpo }) => /LiveComponentsDocs\/(blob|tree|raw)\//.test(corpo))
+  expect(links.map(({ slug }) => slug)).toEqual([])
+})
+
 it('os endereços do site anterior levam a páginas que existem', () => {
   expect([...Object.values(PAGINAS_ANTIGAS), ...Object.values(SECOES_ANTIGAS)].filter(linkQuebrado)).toEqual([])
 })
@@ -53,7 +58,10 @@ it('todo bloco de código diz de que arquivo é, para poder ser testado', () => 
 })
 
 it('o código da demonstração que a página mostra é o que está rodando', () => {
-  const iguais = ['live/LiveContador.ts', 'live/LiveFicha.ts', 'live/LiveEnvio.ts', 'live/rooms/ConversaRoom.ts']
+  const iguais = [
+    ...['live/LiveContador.ts', 'live/LiveFicha.ts', 'live/LiveEnvio.ts', 'live/LiveConversa.ts'],
+    ...['live/rooms/ConversaRoom.ts', 'jobs/limparUploads.ts'],
+  ]
   const blocos = paginas.flatMap(({ corpo }) => lerBlocos(corpo))
   for (const nome of iguais) {
     const arquivo = `app/server/${nome}`

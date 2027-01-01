@@ -12,7 +12,8 @@ export const limparUploads = defineJob({
   every: '* * * * *',
   single: true,
   run: async () => {
-    const nomes = await readdir(PASTA).catch(() => [])
+    const itens = await readdir(PASTA, { withFileTypes: true }).catch(() => [])
+    const nomes = itens.flatMap((item) => (item.isFile() ? [item.name] : [])) // as subpastas ficam
     const arquivos = await Promise.all(
       nomes.map(async (nome) => ({ caminho: join(PASTA, nome), criado: (await stat(join(PASTA, nome))).mtimeMs })),
     )
