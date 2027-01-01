@@ -47,6 +47,8 @@ O que acontece em cada lugar:
 - **`package.json`**: entra `fluxstack`, saem as bibliotecas que só ele usava, e os scripts passam a chamar `flux`.
 - **`tsconfig.json` e `vite.config.ts`**: `@core` e os plugins de build apontam para o pacote.
 
+Este site passou por isso. Foram quatro conflitos, nenhum em `core/`: o README que tínhamos reescrito, um comentário em `LivePage.tsx`, uma linha do `.env.example` e a lista de rotas, de onde tínhamos tirado as de login.
+
 ### Se você mudou o framework
 
 O `upgrade` mostra como conflito cada arquivo do framework que você tinha mudado, com o comando que lista a sua mudança. Guarde-a antes de apagar, e leve para um lugar que é seu:
