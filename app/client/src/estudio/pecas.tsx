@@ -22,6 +22,8 @@ const DESENHOS = {
     <path d="M6.3 4.200L12 9.900l5.7-5.7 2.1 2.100L14.1 12l5.7 5.7-2.1 2.100L12 14.100l-5.7 5.7-2.1-2.100L9.9 12 4.2 6.300z" />
   ),
   antes: <path d="M15.5 4.500L8 12l7.5 7.5 1.8-1.800L11.6 12l5.7-5.700z" />,
+  menos: <path d="M4 10.5h16v3H4z" />,
+  tudo: <path d="M8 7v3.500h8V7l5 5-5 5v-3.500H8V17l-5-5z" />,
   depois: <path d="M8.5 4.500L16 12l-7.5 7.5-1.8-1.800L12.4 12 6.7 6.300z" />,
 } as const
 
@@ -109,10 +111,14 @@ export function Deslizante({
 export function Campo({
   valor,
   aoMudar,
+  jaEscrevendo = false,
   ...resto
 }: {
   valor: string
   aoMudar: (valor: string) => void
+  /** Aparece com o texto todo marcado, pronto para trocar. */
+  jaEscrevendo?: boolean
+  list?: string
   className?: string
   placeholder?: string
   maxLength?: number
@@ -120,11 +126,16 @@ export function Campo({
 }) {
   const [texto, setTexto] = useState(valor)
   const [editando, setEditando] = useState(false)
+  const campo = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (jaEscrevendo) campo.current?.select()
+  }, [jaEscrevendo])
   useEffect(() => {
     if (!editando) setTexto(valor)
   }, [valor, editando])
   return (
     <input
+      ref={campo}
       type="text"
       {...resto}
       value={texto}

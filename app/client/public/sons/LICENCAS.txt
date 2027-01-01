@@ -1,0 +1,74 @@
+SONS GRAVADOS DO ESTÚDIO DE MÚSICA
+Recorded sounds of the music studio
+
+As gravações foram cortadas, afinadas, igualadas em volume, emendadas para durar e comprimidas em MP3.
+The recordings were trimmed, tuned, levelled, looped and compressed to MP3.
+
+Os outros sons (bateria eletrônica, grave 808, baixo ácido, sintetizador, almofada, gotas e kalimba) são feitos pelo navegador.
+
+
+1. DOMÍNIO PÚBLICO (CC0 1.0) - https://creativecommons.org/publicdomain/zero/1.0/
+
+Versilian Community Sample Library (VCSL), Versilian Studios
+https://github.com/sgossner/VCSL
+  piano, cravo, órgão, cavaquinho (um strumstick), harpa, saxofone, gaita, vibrafone, marimba,
+  palmas, surdo (um bumbo de orquestra) e pandeiro
+
+VSCO 2 Community Edition, Versilian Studios (Sam Gossner e Simon Dalzell, Ivy Audio)
+https://github.com/sgossner/VSCO-2-CE - http://vis.versilstudios.net/vsco-community.html
+  violino, naipe de cordas, pizzicato, flauta, clarinete, trompete e metais
+
+Virtuosity Drums, Versilian Studios e Karoryfer Samples (bateria tocada por Austin McMahon)
+https://github.com/sfzinstruments/virtuosity_drums
+  bateria, agogô, clave, conga, cuíca, ganzá, reco-reco, tamborim (um bongô afinado para cima) e platinelas do pandeiro
+
+Karoryfer x bigcat cello (tocado por Kamila Borowiak)
+https://github.com/sfzinstruments/karoryfer-bigcat.cello
+  violoncelo
+
+Meatbass, Karoryfer Samples (tocado por Drogomir Smolken, gravado por Ludwik Zamenhof)
+https://github.com/sfzinstruments/karoryfer.meatbass
+  contrabaixo
+
+FreePats - http://freepats.zenvoid.org/
+  violão: Spanish classical guitar, https://github.com/freepats/spanish-classical-guitar
+  guitarra: Electric Guitar FSBS (clean), https://github.com/freepats/electric-guitar-FSBS-clean
+  guitarra distorcida: Electric Guitar FSBS (dist1), https://github.com/freepats/electric-guitar-FSBS-dist1
+  baixo: Finger Bass YR, de Andrea Biasior, https://github.com/freepats/electric-bass-YR
+  sanfona: Button Accordion HN, gravada por Jeff Stauffer, https://github.com/freepats/button-accordion-HN
+
+
+2. CREATIVE COMMONS ATRIBUIÇÃO 4.0 (CC BY 4.0) - https://creativecommons.org/licenses/by/4.0/
+
+Piano elétrico: baseado no jRhodes3d, de Jeffrey Learman
+Electric piano: samples are based on jRhodes3d, by Jeffrey Learman
+https://github.com/sfzinstruments/jlearman.jRhodes3d
+
+
+3. LICENÇA MIT
+
+Coral e caixinha de música: Fluid (R3) SoundFont, de Frank Wen
+https://packages.debian.org/source/stable/fluid-soundfont
+
+Copyright (c) 2000-2002, 2008 Frank Wen <getfrank@gmail.com>
+
+Permission is hereby granted, free of charge, to any person
+obtaining a copy of this software and associated documentation
+files (the "Software"), to deal in the Software without
+restriction, including without limitation the rights to use,
+copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES
+OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+OTHER DEALINGS IN THE SOFTWARE.

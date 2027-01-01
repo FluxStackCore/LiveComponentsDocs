@@ -13,36 +13,64 @@ export const LIMITES = {
 } as const
 export const BPM = { min: 50, max: 200 } as const
 
+/** Na ordem do menu, por família. */
 export const SONS = [
-  { id: 'bateria', kit: true },
-  { id: 'percussao', kit: true },
-  { id: 'piano', kit: false },
-  { id: 'eletrico', kit: false },
-  { id: 'orgao', kit: false },
-  { id: 'violao', kit: false },
-  { id: 'baixo', kit: false },
-  { id: 'grave', kit: false },
-  { id: 'cordas', kit: false },
-  { id: 'solo', kit: false },
-  { id: 'vibrafone', kit: false },
-  { id: 'flauta', kit: false },
+  { id: 'bateria', familia: 'batidas', kit: true },
+  { id: 'eletronica', familia: 'batidas', kit: true },
+  { id: 'percussao', familia: 'batidas', kit: true },
+  { id: 'piano', familia: 'teclas', kit: false },
+  { id: 'eletrico', familia: 'teclas', kit: false },
+  { id: 'orgao', familia: 'teclas', kit: false },
+  { id: 'cravo', familia: 'teclas', kit: false },
+  { id: 'sanfona', familia: 'teclas', kit: false },
+  { id: 'violao', familia: 'dedilhadas', kit: false },
+  { id: 'guitarra', familia: 'dedilhadas', kit: false },
+  { id: 'distorcida', familia: 'dedilhadas', kit: false },
+  { id: 'cavaquinho', familia: 'dedilhadas', kit: false },
+  { id: 'harpa', familia: 'dedilhadas', kit: false },
+  { id: 'baixo', familia: 'graves', kit: false },
+  { id: 'contrabaixo', familia: 'graves', kit: false },
+  { id: 'grave', familia: 'graves', kit: false },
+  { id: 'acido', familia: 'graves', kit: false },
+  { id: 'cordas', familia: 'arcos', kit: false },
+  { id: 'violino', familia: 'arcos', kit: false },
+  { id: 'violoncelo', familia: 'arcos', kit: false },
+  { id: 'pizzicato', familia: 'arcos', kit: false },
+  { id: 'flauta', familia: 'sopros', kit: false },
+  { id: 'clarinete', familia: 'sopros', kit: false },
+  { id: 'saxofone', familia: 'sopros', kit: false },
+  { id: 'trompete', familia: 'sopros', kit: false },
+  { id: 'metais', familia: 'sopros', kit: false },
+  { id: 'gaita', familia: 'sopros', kit: false },
+  { id: 'vibrafone', familia: 'sinos', kit: false },
+  { id: 'marimba', familia: 'sinos', kit: false },
+  { id: 'kalimba', familia: 'sinos', kit: false },
+  { id: 'caixinha', familia: 'sinos', kit: false },
+  { id: 'solo', familia: 'sintetizadores', kit: false },
+  { id: 'almofada', familia: 'sintetizadores', kit: false },
+  { id: 'gotas', familia: 'sintetizadores', kit: false },
+  { id: 'coral', familia: 'sintetizadores', kit: false },
 ] as const
 export type Som = (typeof SONS)[number]['id']
+export type Familia = (typeof SONS)[number]['familia']
+
+const BATERIA = [
+  { n: 49, nome: 'prato' },
+  { n: 51, nome: 'conducao' },
+  { n: 46, nome: 'chimbalAberto' },
+  { n: 42, nome: 'chimbal' },
+  { n: 50, nome: 'tomAgudo' },
+  { n: 45, nome: 'tomMedio' },
+  { n: 41, nome: 'tomGrave' },
+  { n: 39, nome: 'palmas' },
+  { n: 38, nome: 'caixa' },
+  { n: 36, nome: 'bumbo' },
+] as const
 
 /** As peças de cada kit, de cima para baixo na grade. O número é o do padrão General MIDI, para o .mid abrir em todo lugar. */
 export const PECAS = {
-  bateria: [
-    { n: 49, nome: 'prato' },
-    { n: 51, nome: 'conducao' },
-    { n: 46, nome: 'chimbalAberto' },
-    { n: 42, nome: 'chimbal' },
-    { n: 50, nome: 'tomAgudo' },
-    { n: 45, nome: 'tomMedio' },
-    { n: 41, nome: 'tomGrave' },
-    { n: 39, nome: 'palmas' },
-    { n: 38, nome: 'caixa' },
-    { n: 36, nome: 'bumbo' },
-  ],
+  bateria: BATERIA,
+  eletronica: BATERIA,
   percussao: [
     { n: 67, nome: 'agogoAgudo' },
     { n: 68, nome: 'agogoGrave' },
@@ -59,7 +87,7 @@ export const PECAS = {
 } as const
 export type Peca = (typeof PECAS)[keyof typeof PECAS][number]['nome']
 
-export const ehKit = (som: Som): som is keyof typeof PECAS => som === 'bateria' || som === 'percussao'
+export const ehKit = (som: Som): som is keyof typeof PECAS => Object.hasOwn(PECAS, som)
 
 export const ESCALAS = {
   todas: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
@@ -295,33 +323,48 @@ export interface Mudanca {
 }
 export const LISTAS = ['padroes', 'blocos', 'secoes', 'notas'] as const
 
-/** Limpa cada item, e tira o que ficou sem dono. O item que não mudou continua sendo o mesmo objeto. */
+/** Limpa o que entra, e tira o que ficou sem dono. O item que não mudou continua sendo o mesmo objeto. */
 function trocar<T extends { id: string }>(
   antes: readonly T[],
   troca: unknown,
   limpar: (valor: unknown) => T | null,
+  donosIguais = false,
 ): T[] {
   const { por, tirar } = objeto(troca)
-  const todos = new Map(antes.map((item) => [item.id, item]))
-  for (const id of Array.isArray(tirar) ? tirar : []) todos.delete(id)
+  const saem = new Set<unknown>(Array.isArray(tirar) ? tirar : [])
+  const entram = new Map<string, T>()
   for (const valor of Array.isArray(por) ? por : []) {
     const item = limpar(valor)
-    if (item) todos.set(item.id, item)
+    if (item) entram.set(item.id, item)
   }
-  const ficam = [...todos.values()].flatMap((item) => {
-    const limpo = limpar(item)
-    if (!limpo) return []
-    return [(Object.keys(limpo) as (keyof T)[]).every((campo) => limpo[campo] === item[campo]) ? item : limpo]
-  })
+  if (donosIguais && saem.size + entram.size === 0) return antes as T[]
+  const igual = (a: T, b: T) => (Object.keys(a) as (keyof T)[]).every((campo) => a[campo] === b[campo])
+  const ficam: T[] = []
+  for (const item of antes) {
+    const novo = entram.get(item.id)
+    if (!novo && saem.has(item.id)) continue
+    entram.delete(item.id)
+    // Com os donos iguais, o que já estava na música continua valendo.
+    const limpo = novo ?? (donosIguais ? item : limpar(item))
+    if (limpo) ficam.push(limpo === item || igual(limpo, item) ? item : limpo)
+  }
+  ficam.push(...entram.values())
   return ficam.length === antes.length && ficam.every((item, ordem) => item === antes[ordem]) ? (antes as T[]) : ficam
 }
 
-function diferenca<T extends { id: string }>(de: readonly T[], para: readonly T[]): Troca<T> | undefined {
+export function diferenca<T extends { id: string }>(de: readonly T[], para: readonly T[]): Troca<T> | undefined {
   if (de === para) return undefined
-  const antes = new Map(de.map((item) => [item.id, item]))
-  const depois = new Set(para.map(({ id }) => id))
-  const por = para.filter((item) => antes.get(item.id) !== item)
-  const tirar = de.flatMap(({ id }) => (depois.has(id) ? [] : [id]))
+  // Quase sempre muda um item no meio de milhares: só se compara o pedaço entre o começo e o fim iguais.
+  const menor = Math.min(de.length, para.length)
+  let comeco = 0
+  while (comeco < menor && de[comeco] === para[comeco]) comeco++
+  let fim = 0
+  while (fim < menor - comeco && de.at(-1 - fim) === para.at(-1 - fim)) fim++
+  const [saem, entram] = [de, para].map((lista) => lista.slice(comeco, lista.length - fim)) as [T[], T[]]
+  const antes = new Map(saem.map((item) => [item.id, item]))
+  const depois = new Set(entram.map(({ id }) => id))
+  const por = entram.filter((item) => antes.get(item.id) !== item)
+  const tirar = saem.flatMap(({ id }) => (depois.has(id) ? [] : [id]))
   return por.length + tirar.length > 0 ? { por, tirar } : undefined
 }
 
@@ -335,24 +378,31 @@ export function mudarMusica<M extends Musica>(musica: M, mudanca: Mudanca): { mu
   const faixas = new Map(musica.faixas.map((faixa) => [faixa.id, faixa]))
   const todos = trocar(musica.padroes, cru.padroes, (valor) => limparPadrao(valor, faixas))
   const porId = new Map(todos.map((padrao) => [padrao.id, padrao]))
-  const blocos = trocar(musica.blocos, cru.blocos, (valor) => limparBloco(valor, porId, compassos))
+  const blocos = trocar(
+    musica.blocos,
+    cru.blocos,
+    (valor) => limparBloco(valor, porId, compassos),
+    todos === musica.padroes && compassos === musica.compassos,
+  )
   const usados = new Set(blocos.map(({ p }) => p))
   const padroes = todos.every(({ id }) => usados.has(id)) ? todos : todos.filter(({ id }) => usados.has(id))
   const vivos = new Map(padroes.map((padrao) => [padrao.id, padrao]))
   const secoes = trocar(musica.secoes, cru.secoes, (valor) => limparSecao(valor, compassos))
-  const notas = trocar(musica.notas, cru.notas, (valor) => limparNota(valor, vivos))
+  const notas = trocar(musica.notas, cru.notas, (valor) => limparNota(valor, vivos), padroes === musica.padroes)
   const nova = { ...musica, compassos, padroes, blocos, secoes, notas }
   if (LISTAS.some((lista) => nova[lista].length > LIMITES[lista])) return null
-  const volta: Mudanca = {}
-  if (compassos !== musica.compassos) volta.compassos = musica.compassos
-  const voltam = {
-    padroes: diferenca(nova.padroes, musica.padroes),
-    blocos: diferenca(nova.blocos, musica.blocos),
-    secoes: diferenca(nova.secoes, musica.secoes),
-    notas: diferenca(nova.notas, musica.notas),
+  return { musica: nova, volta: mudancaEntre(nova, musica) }
+}
+
+/** A mudança que leva de uma música à outra. */
+export function mudancaEntre(de: Musica, para: Musica): Mudanca {
+  const mudanca: Mudanca = {}
+  if (de.compassos !== para.compassos) mudanca.compassos = para.compassos
+  for (const lista of LISTAS) {
+    const troca = diferenca<{ id: string }>(de[lista], para[lista])
+    if (troca) Object.assign(mudanca, { [lista]: troca })
   }
-  for (const lista of LISTAS) if (voltam[lista]) Object.assign(volta, { [lista]: voltam[lista] })
-  return { musica: nova, volta }
+  return mudanca
 }
 
 // ─── Dos blocos para o que se ouve ───────────────────────────────────────────

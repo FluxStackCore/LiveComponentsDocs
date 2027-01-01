@@ -5,20 +5,26 @@ import {
   corrido,
   criarFaixa,
   type Dados,
+  diferenca,
   dobrar,
+  entre,
   type Faixa,
   LIMITES,
   limparDados,
   limparFaixa,
-  limparNota,
+  LISTAS,
+  type Mudanca,
+  mudancaEntre,
+  mudarMusica,
   type Musica,
   novoId,
   type Som,
   type Transporte,
   type Trecho,
 } from '@shared/estudio/musica'
+import type { Novidade, Retrato } from '@shared/estudio/novidade'
 
-/** Tudo o que as telas mostram. Fica em `meta`: cada componente manda ao seu navegador só o que mudou. */
+/** Tudo o que as telas mostram. Fica em `meta`, só no servidor: a cada tela vai só o que mudou. */
 export interface Estudio extends Musica {
   transporte: Transporte
   trecho: Trecho | null
@@ -42,13 +48,21 @@ export interface Toque {
 }
 
 interface Eventos {
-  mudou: { campos: (keyof Estudio)[] }
+  /** O tempo, o nome, o tom: cada componente os mostra no estado dele. */
+  mudou: Record<string, never>
+  novidade: Novidade
   toque: Toque
 }
+
+/** Notas que soam na música toda. Sem isto, poucas notas em centenas de blocos empilhados travariam quem está na sala. */
+const SOAM = 60_000
 
 const PARADO: Transporte = { tocando: false, inicio: 0, de: 0 }
 /** Tempo para o aviso de "tocar" chegar a todos antes de a música começar. */
 const LARGADA_MS = 180
+const TRECHO_MINIMO = COMPASSO / 4
+/** Trocar a música inteira a manda de novo a todos. */
+const TROCA_MS = 1500
 const GUARDADAS = 200
 const UM_DIA_MS = 24 * 60 * 60 * 1000
 
@@ -62,6 +76,31 @@ function guardar(id: string, estudio: Estudio) {
   guardadas.set(id, { estudio: { ...estudio, transporte: PARADO }, em: agora })
   const [maisVelha] = guardadas.keys()
   if (guardadas.size > GUARDADAS && maisVelha !== undefined) guardadas.delete(maisVelha)
+}
+
+const quantos = (lista: unknown) => (Array.isArray(lista) ? lista.length : 0)
+
+/** O que um navegador pode mandar de uma vez: conferir custa, e a sala aberta recebe qualquer pessoa. */
+const cabeNumEnvio = (mudanca: Mudanca) =>
+  LISTAS.every((lista) => {
+    const troca = mudanca?.[lista]
+    const limite = lista === 'notas' ? LIMITES.porVez : LIMITES[lista]
+    return quantos(troca?.por) <= limite && quantos(troca?.tirar) <= LIMITES[lista]
+  })
+
+function cabeNoOuvido({ padroes, blocos, notas }: Musica): boolean {
+  /** Quantas notas começam em cada compasso do padrão. */
+  const noPadrao = new Map(padroes.map(({ id, c }) => [id, new Array<number>(c).fill(0)]))
+  for (const { p, i } of notas) {
+    const conta = noPadrao.get(p)
+    if (conta) conta[Math.floor(i / COMPASSO)]! += 1
+  }
+  let soam = 0
+  for (const { p, c, de } of blocos) {
+    const conta = noPadrao.get(p) ?? [0]
+    for (let k = 0; k < c; k++) soam += conta[(de + k) % conta.length] ?? 0
+  }
+  return soam <= SOAM
 }
 
 export class EstudioRoom extends LiveRoom<Record<string, never>, { estudio: Estudio }, Eventos, Pessoa> {
@@ -87,30 +126,71 @@ export class EstudioRoom extends LiveRoom<Record<string, never>, { estudio: Estu
     guardar(this.id, this.meta.estudio)
   }
 
-  private mudar(partes: Partial<Estudio>) {
-    this.meta.estudio = { ...this.meta.estudio, intacta: false, ...partes }
-    this.emit('mudou', { campos: Object.keys(partes) as (keyof Estudio)[] })
+  /** Sobe a cada novidade. */
+  private v = 0
+  private ultimaTroca = 0
+
+  retrato(): Retrato {
+    const { transporte: _, trecho: __, intacta: ___, ...musica } = this.meta.estudio
+    return { v: this.v, musica }
+  }
+
+  /** Guarda, conta às telas o que mudou de fato (a lista que não mudou é o mesmo objeto) e devolve a versão. */
+  private mudar(partes: Partial<Estudio>, intacta = false): number {
+    const { estudio } = this.meta
+    const novo: Estudio = { ...estudio, ...partes, intacta: estudio.intacta }
+    const mudaram = (Object.keys(novo) as (keyof Estudio)[]).filter((campo) => novo[campo] !== estudio[campo])
+    if (mudaram.length === 0) return this.v
+    this.meta.estudio = { ...novo, intacta }
+    const faixas = diferenca(estudio.faixas, novo.faixas)
+    const mudanca = mudancaEntre(estudio, novo)
+    if (faixas || Object.keys(mudanca).length > 0) this.contar({ ...(faixas && { faixas }), mudanca })
+    const nasListas = new Set<string>(['faixas', ...LISTAS])
+    if (intacta !== estudio.intacta || mudaram.some((campo) => !nasListas.has(campo))) this.emit('mudou', {})
+    return this.v
+  }
+
+  private contar(novidade: Omit<Novidade, 'v'>) {
+    this.emit('novidade', { v: ++this.v, ...novidade })
   }
 
   // ─── A música ──────────────────────────────────────────────────────────────
 
-  abrir(musica: Musica) {
-    this.mudar({ ...musica, transporte: PARADO, trecho: null })
+  /** `cheia`: toca notas demais. `cedo`: acabaram de trocar. */
+  abrir(musica: Musica): number | 'cheia' | 'cedo' {
+    if (!cabeNoOuvido(musica)) return 'cheia'
+    const agora = Date.now()
+    if (agora - this.ultimaTroca < TROCA_MS) return 'cedo'
+    this.ultimaTroca = agora
+    this.meta.estudio = { ...musica, transporte: PARADO, trecho: null, intacta: false }
+    this.contar({ musica })
+    this.emit('mudou', {})
+    return this.v
   }
 
-  ajustar(valor: unknown) {
+  /** Notas, blocos, padrões, seções e tamanho. Devolve `null`, e não muda nada, se passa de algum limite. */
+  editar(mudanca: Mudanca): number | null {
+    const feita = cabeNumEnvio(mudanca) ? mudarMusica(this.meta.estudio, mudanca) : null
+    if (!feita || !cabeNoOuvido(feita.musica)) return null
+    return this.mudar({ ...feita.musica, ...this.tempoCom(feita.musica) })
+  }
+
+  ajustar(valor: unknown): number {
     const { estudio } = this.meta
     const dados: Dados = limparDados(valor, estudio)
-    const fim = dados.compassos * COMPASSO
-    const partes: Partial<Estudio> = { ...dados }
-    if (dados.bpm !== estudio.bpm && estudio.transporte.tocando) partes.transporte = this.noMesmoPonto()
-    if (dados.compassos < estudio.compassos) {
-      partes.notas = estudio.notas
-        .filter(({ i }) => i < fim)
-        .map((nota) => ({ ...nota, d: Math.min(nota.d, fim - nota.i) }))
-      if (estudio.trecho && estudio.trecho.ate > fim) partes.trecho = null
-    }
-    this.mudar(partes)
+    const cortada = dados.compassos < estudio.compassos ? mudarMusica(estudio, { compassos: dados.compassos }) : null
+    return this.mudar({ ...cortada?.musica, ...dados, ...this.tempoCom(dados) })
+  }
+
+  /** O trecho e o transporte com outro BPM ou outro tamanho, sem a música pular. */
+  private tempoCom({ bpm, compassos }: Pick<Dados, 'bpm' | 'compassos'>): Partial<Estudio> {
+    const { estudio } = this.meta
+    if (bpm === estudio.bpm && compassos === estudio.compassos) return {}
+    const fim = compassos * COMPASSO
+    let { trecho } = estudio
+    if (trecho && trecho.ate > fim) trecho = fim - trecho.de >= TRECHO_MINIMO ? { de: trecho.de, ate: fim } : null
+    const transporte = estudio.transporte.tocando ? this.noMesmoPonto() : estudio.transporte
+    return { trecho, transporte: transporte.de < fim ? transporte : { ...transporte, de: trecho?.de ?? 0 } }
   }
 
   // ─── Faixas ────────────────────────────────────────────────────────────────
@@ -125,32 +205,17 @@ export class EstudioRoom extends LiveRoom<Record<string, never>, { estudio: Estu
     return faixa.id
   }
 
-  mudarFaixa(id: string, valor: unknown) {
+  mudarFaixa(id: string, valor: unknown): number {
     const { faixas } = this.meta.estudio
-    if (!faixas.some((faixa) => faixa.id === id)) return
-    this.mudar({ faixas: faixas.map((faixa): Faixa => (faixa.id === id ? limparFaixa(valor, faixa) : faixa)) })
+    return this.mudar({ faixas: faixas.map((faixa): Faixa => (faixa.id === id ? limparFaixa(valor, faixa) : faixa)) })
   }
 
-  tirarFaixa(id: string) {
-    const { faixas, notas } = this.meta.estudio
-    this.mudar({ faixas: faixas.filter((faixa) => faixa.id !== id), notas: notas.filter(({ f }) => f !== id) })
-  }
-
-  // ─── Notas ─────────────────────────────────────────────────────────────────
-
-  /** Põe (ou troca, se o id já existe) e tira. Devolve `false` se a música está cheia. */
-  editar(por: readonly unknown[], tirar: readonly unknown[]): boolean {
-    const { faixas, notas, compassos } = this.meta.estudio
-    const ids = new Set(faixas.map(({ id }) => id))
-    const todas = new Map(notas.map((nota) => [nota.id, nota]))
-    for (const id of tirar.slice(0, LIMITES.notas)) if (typeof id === 'string') todas.delete(id)
-    for (const valor of por.slice(0, LIMITES.porVez)) {
-      const nota = limparNota(valor, ids, compassos)
-      if (nota) todas.set(nota.id, nota)
-    }
-    if (todas.size > LIMITES.notas) return false
-    this.mudar({ notas: [...todas.values()] })
-    return true
+  /** Os padrões, os blocos e as notas dela vão junto. */
+  tirarFaixa(id: string): number {
+    const { estudio } = this.meta
+    const faixas = estudio.faixas.filter((faixa) => faixa.id !== id)
+    if (faixas.length === estudio.faixas.length) return this.v
+    return this.mudar(mudarMusica({ ...estudio, faixas }, {})?.musica ?? {})
   }
 
   // ─── Tocar junto ───────────────────────────────────────────────────────────
@@ -167,15 +232,19 @@ export class EstudioRoom extends LiveRoom<Record<string, never>, { estudio: Estu
     this.mudarTransporte({ tocando: false, inicio: 0, de: transporte.tocando ? this.ponto() : 0 })
   }
 
-  repetir(trecho: Trecho | null) {
+  /** `null`, ou curto demais: a música toda. */
+  repetir(pedido: Trecho | null) {
     const { estudio } = this.meta
-    const partes: Partial<Estudio> = { trecho, intacta: estudio.intacta }
-    if (estudio.transporte.tocando) partes.transporte = this.noMesmoPonto()
-    this.mudar(partes)
+    const fim = estudio.compassos * COMPASSO
+    const de = Math.round(entre(pedido?.de, 0, fim, 0))
+    const ate = Math.round(entre(pedido?.ate, 0, fim, 0))
+    const trecho = ate - de >= TRECHO_MINIMO ? { de, ate } : null
+    const transporte = estudio.transporte.tocando ? this.noMesmoPonto() : estudio.transporte
+    this.mudar({ trecho, transporte }, estudio.intacta)
   }
 
   private mudarTransporte(transporte: Transporte) {
-    this.mudar({ transporte, intacta: this.meta.estudio.intacta })
+    this.mudar({ transporte }, this.meta.estudio.intacta)
   }
 
   /** Onde a música está agora, com as voltas já descontadas. */

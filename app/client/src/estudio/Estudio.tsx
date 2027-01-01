@@ -1,12 +1,14 @@
 'use client'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { COMPASSO, LIMITES } from '@shared/estudio/musica'
 import { createT } from '../framework/translate'
 import { Editor } from './Editor'
-import { Canal, Faixas, type Janela } from './Faixas'
-import { Campo, type Textos, type Traduzir } from './pecas'
+import { Canal } from './Canal'
+import { Faixas, type Zona } from './Faixas'
+import { Campo, Desenho, type Textos, type Traduzir } from './pecas'
 import { Teclado } from './Teclado'
 import { Arquivo, Gente, Transporte } from './Topo'
+import { useArranjo } from './useArranjo'
 import { useSala } from './useSala'
 import { useSom } from './useSom'
 
@@ -17,15 +19,13 @@ export function Estudio({ textos }: { textos: Textos }) {
   const [metronomo, setMetronomo] = useState(false)
   const [grade, setGrade] = useState(12)
   const som = useSom(sala, solos, { metronomo, quantiza: grade })
-  const [escolhida, setEscolhida] = useState('')
-  const [pedida, setJanela] = useState<Janela>({ compasso: 0, quantos: 1 })
+  const arranjo = useArranjo(sala, t)
+  const zona = useRef<Zona>('blocos')
+  const [trocas, setTrocas] = useState(0)
 
-  const { faixas, dados, pronta, olhar, codigo } = sala
-  const faixa = faixas.find(({ id }) => id === escolhida) ?? faixas[0]
+  const { dados, pronta, olhar, codigo } = sala
+  const { faixa, bloco, padrao } = arranjo
   const idDaFaixa = faixa?.id ?? ''
-  // A música pode ter encolhido, aqui ou na tela de outra pessoa.
-  const quantos = Math.min(pedida.quantos, dados.compassos)
-  const janela = { quantos, compasso: Math.min(pedida.compasso, Math.max(0, dados.compassos - quantos)) }
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: avisa de novo ao trocar de sala
   useEffect(() => {
@@ -33,22 +33,24 @@ export function Estudio({ textos }: { textos: Textos }) {
   }, [pronta, idDaFaixa, olhar, codigo])
 
   const { soltarTudo } = som
-  const escolher = useCallback(
-    (id: string) => {
-      soltarTudo()
-      setEscolhida(id)
-    },
-    [soltarTudo],
-  )
-  const alternarSolo = (id: string) => {
-    const novos = new Set(solos)
-    if (!novos.delete(id)) novos.add(id)
-    setSolos(novos)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: ao trocar de faixa, solta a tecla que ficou apertada
+  useEffect(() => soltarTudo, [idDaFaixa, soltarTudo])
+  const mexeu = ({ target }: { target: EventTarget }) => {
+    if (!(target instanceof Element)) return
+    if (target.closest('.est-editor')) zona.current = 'notas'
+    else if (target.closest('.est-faixas')) zona.current = 'blocos'
   }
+  const alternarSolo = useCallback((id: string) => {
+    setSolos((antes) => {
+      const novos = new Set(antes)
+      if (!novos.delete(id)) novos.add(id)
+      return novos
+    })
+  }, [])
   const aoTrocar = () => {
     setSolos(new Set())
-    setEscolhida('')
-    setJanela({ compasso: 0, quantos: 1 })
+    arranjo.recomecar()
+    setTrocas(trocas + 1)
   }
 
   const { desfazer, refazer } = sala
@@ -72,6 +74,8 @@ export function Estudio({ textos }: { textos: Textos }) {
     <div
       className="estudio"
       data-gravando={som.gravando || undefined}
+      onPointerDownCapture={mexeu}
+      onFocusCapture={mexeu}
       onMouseDown={(evento) => {
         // O foco fica onde estava: assim a barra de espaço e as letras continuam tocando depois de um clique.
         if (evento.target instanceof Element && evento.target.closest('button')) evento.preventDefault()
@@ -105,16 +109,27 @@ export function Estudio({ textos }: { textos: Textos }) {
         <p className="est-espera">{t('conectando')}</p>
       ) : (
         <>
-          <Faixas
-            {...{ sala, som, t, escolher, solos, alternarSolo, janela }}
-            escolhida={idDaFaixa}
-            setJanela={setJanela}
-          />
+          <Faixas key={`${codigo}-${trocas}`} {...{ sala, som, t, arranjo, solos, alternarSolo, zona }} />
           {faixa ? (
             <>
               <div className="est-mesa">
-                <Canal key={faixa.id} faixa={faixa} sala={sala} t={t} />
-                <Editor {...{ sala, som, t, faixa, janela, setJanela, grade, setGrade }} />
+                <Canal key={faixa.id} {...{ faixa, sala, som, t }} temBlocos={arranjo.daFaixa.length > 0} />
+                {bloco && padrao ? (
+                  <Editor {...{ sala, som, t, faixa, bloco, padrao, arranjo, grade, setGrade, zona }} />
+                ) : (
+                  <div className="est-sem-bloco" data-cor={faixa.cor}>
+                    <p>{t('faixaVazia', { nome: faixa.nome || t(`som_${faixa.som}`) })}</p>
+                    <button
+                      type="button"
+                      className="est-texto"
+                      onClick={() => arranjo.criar({ faixa: faixa.id, compasso: 0 })}
+                    >
+                      <Desenho nome="mais" />
+                      {t('primeiroBloco')}
+                    </button>
+                    <p className="est-nota">{t('faixaVaziaDica')}</p>
+                  </div>
+                )}
               </div>
               <Teclado
                 faixa={faixa}
@@ -146,6 +161,7 @@ export function Estudio({ textos }: { textos: Textos }) {
             tempo: duracao(dados.compassos, dados.bpm),
           })}
         </p>
+        <Creditos t={t} />
       </footer>
 
       {pronta && som.tocando && !som.ligado && <p className="est-aviso">{t('cliqueParaOuvir')}</p>}
@@ -155,6 +171,23 @@ export function Estudio({ textos }: { textos: Textos }) {
         </p>
       )}
     </div>
+  )
+}
+
+/** A licença do piano elétrico pede o endereço dele. */
+function Creditos({ t }: { t: Traduzir }) {
+  const [antes, depois] = t('creditos').split('jRhodes3d')
+  return (
+    <p className="est-creditos">
+      {antes}
+      <a href="https://github.com/sfzinstruments/jlearman.jRhodes3d" target="_blank" rel="noreferrer">
+        jRhodes3d
+      </a>
+      {depois}{' '}
+      <a href="/sons/LICENCAS.txt" target="_blank" rel="noreferrer">
+        {t('verLicencas')}
+      </a>
+    </p>
   )
 }
 

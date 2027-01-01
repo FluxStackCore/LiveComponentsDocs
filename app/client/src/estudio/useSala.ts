@@ -1,27 +1,30 @@
 'use client'
 // A sala: entra, mostra o que o servidor tem e manda as mudanças. A tela muda na hora, sem esperar a resposta.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Live } from '@/core/client'
 import { LiveEstudio } from '@server/live/LiveEstudio'
 import type { EstudioRoom } from '@server/live/rooms/EstudioRoom'
 import type { Exemplo } from '@shared/estudio/exemplos'
 import {
-  criarFaixa,
   DADOS,
   type Dados,
   type Faixa,
-  LIMITES,
+  type Mudanca,
   type Musica,
-  type Nota,
+  mudarMusica,
   type Som,
   type Transporte,
   type Trecho,
 } from '@shared/estudio/musica'
+import type { Novidade } from '@shared/estudio/novidade'
+import { isLiveError } from '@fluxstack/live-client'
 import { liveErrorOf } from '../lib/live-errors'
 import { useAtual } from './useAtual'
+import { aceitar, emPartes, esquecer, faltou, mostrar, receber, recomecar, type Vista, vistaVazia } from './vista'
 
 const CODIGO = /^([a-z0-9]{12}|aberta)$/
 const novoCodigo = () => crypto.randomUUID().replaceAll('-', '').slice(0, 12)
+const NAO_COUBE = 'Não coube: a música chegou ao limite do estúdio.'
 const PARADO: Transporte = { tocando: false, inicio: 0, de: 0 }
 const PASSAROS = [
   'Sabiá',
@@ -51,10 +54,13 @@ function ler<T>(chave: string): T | null {
     return null
   }
 }
-function escrever(chave: string, valor: unknown) {
+function escrever(chave: string, valor: unknown): boolean {
   try {
     localStorage.setItem(chave, JSON.stringify(valor))
-  } catch {}
+    return true
+  } catch {
+    return false
+  }
 }
 function lerQuem(): Quem {
   const guardado = ler<Partial<Quem>>('estudio-quem')
@@ -68,7 +74,9 @@ const COPIAS = 6
 type Copias = { codigo: string; musica: Musica }[]
 function guardarCopia(codigo: string, musica: Musica) {
   const outras = (ler<Copias>('estudio-copias') ?? []).filter((copia) => copia.codigo !== codigo)
-  escrever('estudio-copias', [{ codigo, musica }, ...outras].slice(0, COPIAS))
+  const copias = [{ codigo, musica }, ...outras].slice(0, COPIAS)
+  // Músicas grandes podem não caber todas: saem as mais velhas.
+  while (copias.length > 0 && !escrever('estudio-copias', copias)) copias.pop()
 }
 const lerCopia = (codigo: string) => ler<Copias>('estudio-copias')?.find((copia) => copia.codigo === codigo)?.musica
 
@@ -91,16 +99,26 @@ function usePendentes<T>() {
   return [mapa, esperar] as const
 }
 
+/** O que desfaz (ou refaz) uma mudança já feita. */
 interface Passo {
-  por: Nota[]
-  tirar: string[]
+  volta: Mudanca
 }
+
+/** Há pedidos que o servidor só atende de tempos em tempos. */
+const ESPERA_MS = 400
+/** Se a novidade de uma mudança aceita não chega neste prazo, ela se perdeu. */
+const PERDIDA_MS = 1500
+const insistir = <T>(pedir: () => Promise<T>): Promise<T> =>
+  pedir().catch(async (erro: unknown) => {
+    if (!isLiveError(erro) || erro.code !== 'CALMA') throw erro
+    await new Promise((pronto) => setTimeout(pronto, ESPERA_MS))
+    return pedir()
+  })
 
 export function useSala() {
   const live = Live.use(LiveEstudio, { persistState: false })
   const vivo = useAtual(live)
   const { codigo, estudio } = live.$state
-  const pronta = live.$ready && codigo !== '' && estudio !== null
 
   const [aviso, setAviso] = useState('')
   const [cheia, setCheia] = useState(false)
@@ -119,23 +137,95 @@ export function useSala() {
     return () => clearTimeout(relogio)
   }, [aviso])
 
-  // ─── Entrar ────────────────────────────────────────────────────────────────
+  // ─── A música ──────────────────────────────────────────────────────────────
 
-  const irPara = useCallback(async (alvo: string, eu: Quem) => {
-    try {
-      await vivo.current.entrar({ codigo: alvo, ...eu })
-    } catch (erro) {
-      setCheia(true)
-      setAviso(liveErrorOf(erro))
-      return
-    }
-    setCheia(false)
-    const endereco = new URL(window.location.href)
-    endereco.searchParams.set('sala', alvo)
-    window.history.replaceState(window.history.state, '', endereco)
-    const copia = lerCopia(alvo)
-    if (copia) void vivo.current.abrir({ musica: copia, seIntacta: true }).catch(() => {})
+  const [tela, setTela] = useState(vistaVazia)
+  /** Anda já, e não na próxima renderização: duas mudanças podem vir no mesmo instante. */
+  const vista = useRef(tela)
+  const ver = useCallback((nova: Vista) => {
+    vista.current = nova
+    setTela(nova)
   }, [])
+  const { mostrada } = tela
+  const pronta = live.$ready && codigo !== '' && estudio !== null && tela.v >= 0
+
+  const feitos = useRef<Passo[]>([])
+  const desfeitos = useRef<Passo[]>([])
+  const [historico, setHistorico] = useState({ desfazer: false, refazer: false })
+  const contar = useCallback(() => {
+    setHistorico({ desfazer: feitos.current.length > 0, refazer: desfeitos.current.length > 0 })
+  }, [])
+
+  // ─── Entrar, e ouvir o que muda ────────────────────────────────────────────
+
+  /** A entrada que vale. Resposta de uma sala de onde já se saiu não serve. */
+  const entrada = useRef(0)
+  const parar = useRef(() => {})
+  const pedindo = useRef(false)
+
+  const buscar = useCallback(async () => {
+    if (pedindo.current) return
+    pedindo.current = true
+    const minha = entrada.current
+    const tudo = await tentar(insistir(() => vivo.current.tudo()))
+    pedindo.current = false
+    if (minha !== entrada.current) return
+    if (tudo) ver(recomecar(vista.current, tudo))
+  }, [ver, tentar])
+
+  const ouvir = useCallback(
+    (novidade: Novidade) => {
+      if (novidade.musica) {
+        // É outra música: os passos eram da que saiu.
+        feitos.current = []
+        desfeitos.current = []
+        contar()
+      }
+      ver(receber(vista.current, novidade))
+      if (faltou(vista.current)) void buscar()
+    },
+    [ver, buscar, contar],
+  )
+
+  const irPara = useCallback(
+    async (alvo: string, eu: Quem) => {
+      const minha = ++entrada.current
+      let nova = vistaVazia()
+      let dentro = false
+      // Ouve desde antes de entrar: uma novidade pode chegar antes da música.
+      const largar = vivo.current.$room<EstudioRoom>(`estudio:${alvo}`).on('novidade', (novidade) => {
+        if (dentro) ouvir(novidade)
+        else nova = receber(nova, novidade)
+      })
+      try {
+        const tudo = await insistir(() => vivo.current.entrar({ codigo: alvo, ...eu }))
+        if (minha !== entrada.current) return largar()
+        nova = recomecar(nova, tudo)
+      } catch (erro) {
+        largar()
+        if (minha !== entrada.current) return
+        setCheia(true)
+        setAviso(liveErrorOf(erro))
+        return
+      }
+      parar.current()
+      parar.current = largar
+      dentro = true
+      pedindo.current = false
+      feitos.current = []
+      desfeitos.current = []
+      contar()
+      ver(nova)
+      if (faltou(nova)) void buscar()
+      setCheia(false)
+      const endereco = new URL(window.location.href)
+      endereco.searchParams.set('sala', alvo)
+      window.history.replaceState(window.history.state, '', endereco)
+      const copia = lerCopia(alvo)
+      if (copia) void vivo.current.abrir({ musica: copia, seIntacta: true }).catch(() => {})
+    },
+    [ver, ouvir, buscar, contar],
+  )
 
   // Ao abrir, e também depois de uma queda: o componente volta do zero, sem sala.
   useEffect(() => {
@@ -145,6 +235,7 @@ export function useSala() {
     const pedida = new URLSearchParams(window.location.search).get('sala') ?? ''
     void irPara(CODIGO.test(pedida) ? pedida : novoCodigo(), eu)
   }, [live.$ready, codigo, irPara])
+  useEffect(() => () => parar.current(), [])
 
   const mudarQuem = useCallback(
     (novo: Quem) => {
@@ -157,35 +248,20 @@ export function useSala() {
 
   // ─── O que a tela mostra ───────────────────────────────────────────────────
 
-  const [notasPendentes, esperarNotas] = usePendentes<Nota | null>()
-  const [faixasPendentes, esperarFaixas] = usePendentes<Partial<Faixa>>()
   const [dadosPendentes, esperarDados] = usePendentes<Partial<Dados>>()
-
-  const { notas: notasDoServidor, faixas: faixasDoServidor } = live.$state
-  const notas = useMemo(() => {
-    if (notasPendentes.size === 0) return notasDoServidor
-    const todas = new Map(notasDoServidor.map((nota) => [nota.id, nota]))
-    for (const [id, { valor }] of notasPendentes) {
-      if (valor) todas.set(id, valor)
-      else todas.delete(id)
-    }
-    return [...todas.values()]
-  }, [notasDoServidor, notasPendentes])
-  const faixas = useMemo(
-    () =>
-      faixasDoServidor.map((faixa) => ({ ...criarFaixa('piano'), ...faixa, ...faixasPendentes.get(faixa.id)?.valor })),
-    [faixasDoServidor, faixasPendentes],
-  )
   const dados = useMemo(
-    (): Dados => ({ ...DADOS, ...estudio, ...dadosPendentes.get('dados')?.valor }),
-    [estudio, dadosPendentes],
+    (): Dados => ({
+      ...{ ...DADOS, ...estudio, ...dadosPendentes.get('dados')?.valor },
+      // Da música, e não do estado: o tamanho anda junto com os blocos.
+      compassos: mostrada.compassos,
+    }),
+    [estudio, dadosPendentes, mostrada.compassos],
   )
-
-  const atual = useAtual({ notas, faixas, dados })
+  const atual = useAtual(dados)
 
   const musica = useCallback((): Musica => {
-    const { nome, bpm, suingue, compassos, tom, escala } = atual.current.dados
-    return { nome, bpm, suingue, compassos, tom, escala, faixas: atual.current.faixas, notas: atual.current.notas }
+    const { nome, bpm, suingue, tom, escala } = atual.current
+    return { ...vista.current.mostrada, nome, bpm, suingue, tom, escala }
   }, [])
 
   const intacta = estudio?.intacta ?? true
@@ -194,74 +270,104 @@ export function useSala() {
     if (!pronta || intacta) return
     const relogio = setTimeout(() => guardarCopia(codigo, musica()), 1200)
     return () => clearTimeout(relogio)
-  }, [pronta, intacta, codigo, notas, faixas, dados, musica])
+  }, [pronta, intacta, codigo, mostrada, dados, musica])
 
-  // ─── Notas, com desfazer ───────────────────────────────────────────────────
+  // ─── Mudar, com desfazer ───────────────────────────────────────────────────
 
-  const feitos = useRef<Passo[]>([])
-  const desfeitos = useRef<Passo[]>([])
-  const [historico, setHistorico] = useState({ desfazer: false, refazer: false })
-  const contar = useCallback(() => {
-    setHistorico({ desfazer: feitos.current.length > 0, refazer: desfeitos.current.length > 0 })
-  }, [])
-
-  const aplicar = useCallback(
-    ({ por, tirar }: Passo): Passo => {
-      const antes = new Map(atual.current.notas.map((nota) => [nota.id, nota]))
-      const voltam = [...tirar, ...por.map(({ id }) => id)].flatMap((id) => antes.get(id) ?? [])
-      const saem = por.flatMap(({ id }) => (antes.has(id) ? [] : [id]))
-      for (let i = 0; i < Math.max(1, por.length); i += LIMITES.porVez) {
-        const parte = por.slice(i, i + LIMITES.porVez)
-        const fora = i === 0 ? tirar : []
-        const resposta = vivo.current.editar({ por: parte, tirar: fora })
-        esperarNotas(
-          [...fora.map((id) => [id, null] as const), ...parte.map((nota) => [nota.id, nota] as const)],
-          resposta,
-        )
-        void tentar(resposta)
+  const ultimo = useRef(0)
+  /**
+   * Mostra já, e manda. A mudança em partes entra inteira, ou nada dela entra: se o servidor recusa uma, as que entraram
+   * saem com `volta`. Devolve `false` se ele recusou.
+   */
+  const mandar = useCallback(
+    async (
+      mudar: (musica: Musica) => Musica,
+      enviar: () => Promise<number>[],
+      voltar: () => Promise<number>[] = () => [],
+      para?: Musica,
+    ): Promise<boolean> => {
+      const minha = entrada.current
+      const id = ++ultimo.current
+      ver(mostrar(vista.current, id, mudar, para))
+      const respostas = await Promise.allSettled(enviar())
+      const recusada = respostas.find((resposta) => resposta.status === 'rejected')
+      if (recusada) {
+        setAviso(liveErrorOf(recusada.reason))
+        if (respostas.some(({ status }) => status === 'fulfilled')) await Promise.allSettled(voltar())
       }
-      return { por: voltam, tirar: saem }
+      if (minha !== entrada.current) return !recusada
+      if (recusada) {
+        ver(esquecer(vista.current, id))
+        return false
+      }
+      const v = Math.max(...respostas.map((resposta) => (resposta.status === 'fulfilled' ? resposta.value : 0)))
+      ver(aceitar(vista.current, id, v))
+      if (vista.current.v < v)
+        setTimeout(() => {
+          if (minha === entrada.current && vista.current.v < v) void buscar()
+        }, PERDIDA_MS)
+      return true
     },
-    [esperarNotas, tentar],
+    [ver, buscar],
+  )
+
+  /** Guarda em `passos` como voltar atrás. `false` se não mudou nada ou se não coube. */
+  const aplicar = useCallback(
+    (mudanca: Mudanca, passos: RefObject<Passo[]>): boolean => {
+      const feita = mudarMusica(vista.current.mostrada, mudanca)
+      if (!feita) setAviso(NAO_COUBE)
+      if (!feita || Object.keys(feita.volta).length === 0) return false
+      const passo = { volta: feita.volta }
+      passos.current = [...passos.current, passo].slice(-80)
+      const enviar = (qual: Mudanca) => () => emPartes(qual).map((parte) => vivo.current.editar(parte))
+      const mudar = (musica: Musica) => mudarMusica(musica, mudanca)?.musica ?? musica
+      void mandar(mudar, enviar(mudanca), enviar(feita.volta), feita.musica).then((entrou) => {
+        if (entrou) return
+        for (const lista of [feitos, desfeitos]) lista.current = lista.current.filter((outro) => outro !== passo)
+        contar()
+      })
+      return true
+    },
+    [mandar, contar],
   )
   const editar = useCallback(
-    (por: Nota[], tirar: string[] = []) => {
-      if (por.length === 0 && tirar.length === 0) return
-      feitos.current = [...feitos.current, aplicar({ por, tirar })].slice(-80)
-      desfeitos.current = []
+    (mudanca: Mudanca): boolean => {
+      const mudou = aplicar(mudanca, feitos)
+      if (mudou) desfeitos.current = []
+      contar()
+      return mudou
+    },
+    [aplicar, contar],
+  )
+  const voltar = useCallback(
+    (de: RefObject<Passo[]>, para: RefObject<Passo[]>) => {
+      // Passo que já não muda nada (outra pessoa tirou aquilo) não gasta a tecla.
+      for (let passo = de.current.pop(); passo; passo = de.current.pop()) if (aplicar(passo.volta, para)) break
       contar()
     },
     [aplicar, contar],
   )
-  const desfazer = useCallback(() => {
-    const passo = feitos.current.pop()
-    if (passo) desfeitos.current.push(aplicar(passo))
-    contar()
-  }, [aplicar, contar])
-  const refazer = useCallback(() => {
-    const passo = desfeitos.current.pop()
-    if (passo) feitos.current.push(aplicar(passo))
-    contar()
-  }, [aplicar, contar])
-  const esquecerPassos = () => {
-    feitos.current = []
-    desfeitos.current = []
-    contar()
-  }
+  const desfazer = useCallback(() => voltar(feitos, desfeitos), [voltar])
+  const refazer = useCallback(() => voltar(desfeitos, feitos), [voltar])
 
   // ─── O resto ───────────────────────────────────────────────────────────────
 
   const acoes = useMemo(
     () => ({
-      ajustar(mudanca: Partial<Dados>) {
+      ajustar({ compassos, ...mudanca }: Partial<Dados>) {
+        // O tamanho corta notas e blocos: vai como mudança, para se poder desfazer.
+        if (compassos !== undefined) editar({ compassos })
+        if (Object.keys(mudanca).length === 0) return
         const resposta = vivo.current.ajustar(mudanca)
         esperarDados([['dados', mudanca]], resposta)
         void tentar(resposta)
       },
       mudarFaixa(id: string, mudanca: Partial<Omit<Faixa, 'id'>>) {
-        const resposta = vivo.current.mudarFaixa({ id, ...mudanca })
-        esperarFaixas([[id, mudanca]], resposta)
-        void tentar(resposta)
+        const mudar = (musica: Musica): Musica => ({
+          ...musica,
+          faixas: musica.faixas.map((faixa) => (faixa.id === id ? { ...faixa, ...mudanca } : faixa)),
+        })
+        void mandar(mudar, () => [vivo.current.mudarFaixa({ id, ...mudanca })])
       },
       novaFaixa: (som: Som) => tentar(vivo.current.novaFaixa({ som })),
       tirarFaixa: (id: string) => void tentar(vivo.current.tirarFaixa({ id })),
@@ -271,24 +377,19 @@ export function useSala() {
       olhar: (faixa: string) => void vivo.current.olhar({ faixa }).catch(() => {}),
       tocarNotas: (f: string, sons: [number, number][]) => void vivo.current.tocarNotas({ f, sons }).catch(() => {}),
       hora: () => vivo.current.hora(),
+      abrir: (nova: Musica) => tentar(vivo.current.abrir({ musica: nova })),
+      exemplo: (nome: Exemplo) => tentar(vivo.current.exemplo({ nome })),
     }),
-    [esperarDados, esperarFaixas, tentar],
+    [editar, mandar, esperarDados, tentar],
   )
 
-  const abrir = (nova: Musica) => {
-    esquecerPassos()
-    return tentar(vivo.current.abrir({ musica: nova }))
-  }
-  const exemplo = (nome: Exemplo) => {
-    esquecerPassos()
-    return tentar(vivo.current.exemplo({ nome }))
-  }
-
   const sala = live.$room<EstudioRoom>(`estudio:${codigo}`)
+  const { faixas, padroes, blocos, secoes, notas } = mostrada
   return {
     ...{ pronta, codigo, cheia, aviso, setAviso, quem, mudarQuem, pessoas: sala.presence, sala, live },
-    ...{ notas, faixas, dados, musica, transporte: estudio?.transporte ?? PARADO, trecho: estudio?.trecho ?? null },
-    ...{ editar, desfazer, refazer, historico, abrir, exemplo },
+    ...{ faixas, padroes, blocos, secoes, notas, dados, musica },
+    ...{ transporte: estudio?.transporte ?? PARADO, trecho: estudio?.trecho ?? null },
+    ...{ editar, desfazer, refazer, historico },
     ...acoes,
     novaSala: () => void irPara(novoCodigo(), quem),
     salaAberta: () => void irPara('aberta', quem),

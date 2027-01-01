@@ -1,120 +1,38 @@
 // Os instrumentos do estúdio, feitos na hora com a Web Audio: nenhum arquivo de áudio.
 import type { Som } from '@shared/estudio/musica'
-
-/** Solta a nota no instante dado. */
-export type Soltar = (quando: number) => void
-
-const frequencia = (n: number) => 440 * 2 ** ((n - 69) / 12)
-
-// ─── Peças de montar ─────────────────────────────────────────────────────────
-
-const ruidos = new WeakMap<BaseAudioContext, AudioBuffer>()
-function ruido(ctx: BaseAudioContext): AudioBuffer {
-  let memoria = ruidos.get(ctx)
-  if (!memoria) {
-    memoria = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate)
-    const canal = memoria.getChannelData(0)
-    for (let i = 0; i < canal.length; i++) canal[i] = Math.random() * 2 - 1
-    ruidos.set(ctx, memoria)
-  }
-  return memoria
-}
-
-interface Forma {
-  pico: number
-  ataque: number
-  /** Em quanto tempo cai até `sustenta`. */
-  queda: number
-  /** 0 a 1: quanto fica enquanto a tecla está apertada. */
-  sustenta: number
-  solta: number
-}
-
-/** O volume no tempo. Dois ganhos em série, para soltar no meio do ataque sem estalo em nenhum navegador. */
-function envelope(ctx: BaseAudioContext, saida: AudioNode, t: number, { pico, ataque, queda, sustenta, solta }: Forma) {
-  const corpo = ctx.createGain()
-  const fim = ctx.createGain()
-  corpo.gain.setValueAtTime(0, t)
-  corpo.gain.linearRampToValueAtTime(pico, t + ataque)
-  corpo.gain.setTargetAtTime(pico * sustenta, t + ataque, queda / 3)
-  corpo.connect(fim).connect(saida)
-  const fontes: AudioScheduledSourceNode[] = []
-  let solto = false
-  return {
-    entrada: corpo,
-    ligar(fonte: AudioScheduledSourceNode) {
-      fonte.start(t)
-      fontes.push(fonte)
-    },
-    soltar(quando: number) {
-      if (solto) return
-      solto = true
-      const s = Math.max(quando, t + ataque)
-      fim.gain.setValueAtTime(1, s)
-      fim.gain.setTargetAtTime(0, s, solta / 3)
-      for (const fonte of fontes) fonte.stop(s + solta * 2.5)
-    },
-  }
-}
-
-function oscilador(ctx: BaseAudioContext, tipo: OscillatorType | PeriodicWave, hz: number, desafina = 0) {
-  const fonte = ctx.createOscillator()
-  if (tipo instanceof PeriodicWave) fonte.setPeriodicWave(tipo)
-  else fonte.type = tipo
-  fonte.frequency.value = hz
-  fonte.detune.value = desafina
-  return fonte
-}
-
-function filtro(ctx: BaseAudioContext, tipo: BiquadFilterType, hz: number, q = 0.7) {
-  const no = ctx.createBiquadFilter()
-  no.type = tipo
-  no.frequency.value = Math.min(hz, ctx.sampleRate / 2.2)
-  no.Q.value = q
-  return no
-}
-
-function ganho(ctx: BaseAudioContext, valor: number) {
-  const no = ctx.createGain()
-  no.gain.value = valor
-  return no
-}
-
-const ondas = new WeakMap<BaseAudioContext, Map<string, PeriodicWave>>()
-/** Uma onda pela força de cada harmônico. */
-function onda(ctx: BaseAudioContext, nome: string, harmonicos: number[]): PeriodicWave {
-  const doContexto = ondas.get(ctx) ?? new Map<string, PeriodicWave>()
-  ondas.set(ctx, doContexto)
-  let pronta = doContexto.get(nome)
-  if (!pronta) {
-    const seno = new Float32Array([0, ...harmonicos])
-    pronta = ctx.createPeriodicWave(new Float32Array(seno.length), seno)
-    doContexto.set(nome, pronta)
-  }
-  return pronta
-}
-
-/** Um balanço lento na afinação, que entra depois do ataque. */
-function vibrato(ctx: BaseAudioContext, alvo: AudioParam, t: number, hz: number, quanto: number, espera: number) {
-  const lento = oscilador(ctx, 'sine', hz)
-  const fundo = ctx.createGain()
-  fundo.gain.setValueAtTime(0, t + espera)
-  fundo.gain.linearRampToValueAtTime(quanto, t + espera + 0.4)
-  lento.connect(fundo).connect(alvo)
-  return lento
-}
+import { tocarGravado } from './gravados'
+import { ELETRONICA, MAIS } from './maisInstrumentos'
+import {
+  aoAcabar,
+  type Batida,
+  chiado,
+  dedilhar,
+  envelope,
+  filtro,
+  frequencia,
+  ganho,
+  metal,
+  onda,
+  oscilador,
+  pele,
+  ruido,
+  saturar,
+  sino,
+  type Soltar,
+  type Tocador,
+  vibrato,
+} from './pecasDeSom'
 
 // ─── Instrumentos de notas ───────────────────────────────────────────────────
-
-type Tocador = (ctx: BaseAudioContext, saida: AudioNode, n: number, forca: number, t: number) => Soltar
 
 const piano: Tocador = (ctx, saida, n, forca, t) => {
   const hz = frequencia(n)
   // Corda grave soa mais tempo; e quanto mais forte a tecla, mais brilho.
   const queda = Math.min(7, Math.max(0.7, 5.5 * 2 ** ((48 - n) / 20)))
   const voz = envelope(ctx, saida, t, { pico: 0.42 * forca, ataque: 0.003, queda, sustenta: 0, solta: 0.22 })
-  const abre = filtro(ctx, 'lowpass', 400)
-  abre.frequency.setValueAtTime(Math.min(16000, hz * (3 + forca * 9) + 600), t)
+  const aberto = Math.min(16000, hz * (3 + forca * 9) + 600)
+  const abre = filtro(ctx, 'lowpass', aberto)
+  abre.frequency.setValueAtTime(aberto, t)
   abre.frequency.setTargetAtTime(hz * 2 + 350, t, queda / 5)
   abre.connect(voz.entrada)
   const forma = onda(ctx, 'piano', [1, 0.62, 0.34, 0.27, 0.16, 0.12, 0.05, 0.08, 0.04, 0.03, 0.02, 0.02])
@@ -135,6 +53,7 @@ const piano: Tocador = (ctx, saida, n, forca, t) => {
     .connect(saida)
   batida.start(t, Math.random())
   batida.stop(t + 0.05)
+  aoAcabar(batida, toque)
   return voz.soltar
 }
 
@@ -179,35 +98,9 @@ const orgao: Tocador = (ctx, saida, n, forca, t) => {
   return voz.soltar
 }
 
-/** Corda dedilhada (Karplus-Strong): um sopro de ruído dando voltas num atraso do tamanho da nota. */
-const cordas = new Map<string, Float32Array<ArrayBuffer>>()
-function dedilhar(taxa: number, n: number): Float32Array<ArrayBuffer> {
-  const chave = `${taxa}-${n}`
-  const pronta = cordas.get(chave)
-  if (pronta) return pronta
-  const volta = Math.round(taxa / frequencia(n) - 0.5)
-  const som = new Float32Array(Math.floor(taxa * 3))
-  const perda = n > 72 ? 0.994 : 0.9975
-  let antes = 0
-  for (let i = 0; i < som.length; i++) {
-    if (i <= volta) {
-      antes = antes * 0.45 + (Math.random() * 2 - 1) * 0.55
-      som[i] = antes
-    } else som[i] = (perda * ((som[i - volta] ?? 0) + (som[i - volta - 1] ?? 0))) / 2
-  }
-  cordas.set(chave, som)
-  return som
-}
 const violao: Tocador = (ctx, saida, n, forca, t) => {
-  const som = dedilhar(ctx.sampleRate, n)
-  const memoria = ctx.createBuffer(1, som.length, ctx.sampleRate)
-  memoria.copyToChannel(som, 0)
   const voz = envelope(ctx, saida, t, { pico: 0.95 * forca, ataque: 0.001, queda: 1, sustenta: 1, solta: 0.12 })
-  const corda = ctx.createBufferSource()
-  corda.buffer = memoria
-  // A volta tem um número inteiro de amostras (e meia, da média): a velocidade corrige o que falta para afinar.
-  const volta = ctx.sampleRate / frequencia(n)
-  corda.playbackRate.value = (Math.round(volta - 0.5) + 0.5) / volta
+  const corda = dedilhar(ctx, n)
   const caixa = filtro(ctx, 'peaking', 190, 1.1)
   caixa.gain.value = 5
   corda
@@ -221,7 +114,7 @@ const violao: Tocador = (ctx, saida, n, forca, t) => {
 const baixo: Tocador = (ctx, saida, n, forca, t) => {
   const hz = frequencia(n)
   const voz = envelope(ctx, saida, t, { pico: 0.55 * forca, ataque: 0.005, queda: 1.6, sustenta: 0.35, solta: 0.09 })
-  const dedo = filtro(ctx, 'lowpass', 300, 2.2)
+  const dedo = filtro(ctx, 'lowpass', hz * 4 + 900 * forca, 2.2)
   dedo.frequency.setValueAtTime(hz * 4 + 900 * forca, t)
   dedo.frequency.setTargetAtTime(hz * 2 + 120, t, 0.13)
   dedo.connect(voz.entrada)
@@ -236,18 +129,6 @@ const baixo: Tocador = (ctx, saida, n, forca, t) => {
   return voz.soltar
 }
 
-const curvas = new Map<number, Float32Array<ArrayBuffer>>()
-function saturar(ctx: BaseAudioContext, quanto: number) {
-  let curva = curvas.get(quanto)
-  if (!curva) {
-    curva = new Float32Array(513)
-    for (let i = 0; i < curva.length; i++) curva[i] = Math.tanh((i / 256 - 1) * quanto) / Math.tanh(quanto)
-    curvas.set(quanto, curva)
-  }
-  const no = ctx.createWaveShaper()
-  no.curve = curva
-  return no
-}
 const grave: Tocador = (ctx, saida, n, forca, t) => {
   const hz = frequencia(n)
   const voz = envelope(ctx, saida, t, { pico: 0.75 * forca, ataque: 0.004, queda: 2.2, sustenta: 0.3, solta: 0.12 })
@@ -268,7 +149,7 @@ const naipe: Tocador = (ctx, saida, n, forca, t) => {
     sustenta: 0.85,
     solta: 0.7,
   })
-  const arco = filtro(ctx, 'lowpass', 500, 0.4)
+  const arco = filtro(ctx, 'lowpass', 600 + hz, 0.4)
   arco.frequency.setValueAtTime(600 + hz, t)
   arco.frequency.linearRampToValueAtTime(1600 + hz * 2 + forca * 1400, t + 0.45)
   arco.connect(voz.entrada)
@@ -290,8 +171,9 @@ const solo: Tocador = (ctx, saida, n, forca, t) => {
     sustenta: 0.6,
     solta: 0.16,
   })
-  const corte = filtro(ctx, 'lowpass', 1200, 5)
-  corte.frequency.setValueAtTime(Math.min(15000, hz * 7 + 2400 * forca), t)
+  const aberto = Math.min(15000, hz * 7 + 2400 * forca)
+  const corte = filtro(ctx, 'lowpass', aberto, 5)
+  corte.frequency.setValueAtTime(aberto, t)
   corte.frequency.setTargetAtTime(hz * 2.4 + 500, t, 0.16)
   corte.connect(voz.entrada)
   for (const [tipo, oitava, desafina] of [
@@ -336,7 +218,7 @@ const flauta: Tocador = (ctx, saida, n, forca, t) => {
     sustenta: 0.85,
     solta: 0.13,
   })
-  const tubo = oscilador(ctx, onda(ctx, 'flauta', [1, 0.24, 0.13, 0.04, 0.02]), hz)
+  const tubo = oscilador(ctx, onda(ctx, 'flauta', [1, 0.24, 0.13, 0.04, 0.02]), hz, -25)
   tubo.detune.setValueAtTime(-25, t)
   tubo.detune.linearRampToValueAtTime(0, t + 0.07)
   voz.ligar(vibrato(ctx, tubo.detune, t, 5.1, 13, 0.25))
@@ -355,103 +237,7 @@ const flauta: Tocador = (ctx, saida, n, forca, t) => {
 
 // ─── Peças de percussão ──────────────────────────────────────────────────────
 
-/** Um tom que cai: bumbo, tons, surdo, conga. */
-function pele(
-  ctx: BaseAudioContext,
-  saida: AudioNode,
-  t: number,
-  de: number,
-  ate: number,
-  cai: number,
-  dura: number,
-  volume: number,
-  tipo: OscillatorType = 'sine',
-) {
-  const fonte = oscilador(ctx, tipo, de)
-  const toque = ctx.createGain()
-  fonte.frequency.setValueAtTime(de, t)
-  fonte.frequency.exponentialRampToValueAtTime(ate, t + cai)
-  toque.gain.setValueAtTime(volume, t)
-  toque.gain.exponentialRampToValueAtTime(0.0008, t + dura)
-  fonte.connect(toque).connect(saida)
-  fonte.start(t)
-  fonte.stop(t + dura)
-}
-
-/** Um sopro de ruído filtrado: caixa, chimbal, pandeiro, ganzá. */
-function chiado(
-  ctx: BaseAudioContext,
-  saida: AudioNode,
-  t: number,
-  tipo: BiquadFilterType,
-  hz: number,
-  q: number,
-  dura: number,
-  volume: number,
-  ataque = 0.001,
-) {
-  const fonte = ctx.createBufferSource()
-  fonte.buffer = ruido(ctx)
-  const toque = ctx.createGain()
-  toque.gain.setValueAtTime(0.0001, t)
-  toque.gain.linearRampToValueAtTime(volume, t + ataque)
-  toque.gain.exponentialRampToValueAtTime(0.0005, t + ataque + dura)
-  fonte
-    .connect(filtro(ctx, tipo, hz, q))
-    .connect(toque)
-    .connect(saida)
-  fonte.start(t, Math.random())
-  fonte.stop(t + ataque + dura + 0.02)
-  return toque
-}
-
-/** Metal: seis ondas quadradas que não combinam entre si, só com o agudo. */
-function metal(
-  ctx: BaseAudioContext,
-  saida: AudioNode,
-  t: number,
-  base: number,
-  corte: number,
-  dura: number,
-  volume: number,
-) {
-  const agudo = filtro(ctx, 'highpass', corte, 0.6)
-  const toque = ctx.createGain()
-  toque.gain.setValueAtTime(volume, t)
-  toque.gain.exponentialRampToValueAtTime(0.0005, t + dura)
-  agudo.connect(toque).connect(saida)
-  for (const razao of [2, 3, 4.16, 5.43, 6.79, 8.21]) {
-    const fonte = oscilador(ctx, 'square', base * razao)
-    fonte.connect(agudo)
-    fonte.start(t)
-    fonte.stop(t + dura)
-  }
-  return toque
-}
-
-function sino(ctx: BaseAudioContext, saida: AudioNode, t: number, hz: number, dura: number, volume: number) {
-  for (const [razao, parte] of [
-    [1, 1],
-    [2.72, 0.45],
-    [5.2, 0.16],
-  ] as const) {
-    pele(
-      ctx,
-      saida,
-      t,
-      hz * razao,
-      hz * razao * 0.997,
-      dura,
-      dura / razao ** 0.4,
-      volume * parte,
-      razao === 1 ? 'triangle' : 'sine',
-    )
-  }
-}
-
-type Batida = (ctx: BaseAudioContext, saida: AudioNode, v: number, t: number) => unknown
-
-const BATIDAS: Record<number, Batida> = {
+const ACUSTICAS: Record<number, Batida> = {
   // Bateria
   36(ctx, saida, v, t) {
     pele(ctx, saida, t, 165, 47, 0.09, 0.42, 1 * v)
@@ -523,24 +309,30 @@ const BATIDAS: Record<number, Batida> = {
       .connect(saida)
     gemido.start(t)
     gemido.stop(t + 0.23)
+    aoAcabar(gemido, toque)
   },
 }
 
 // ─── Tocar ───────────────────────────────────────────────────────────────────
 
 const MELODICOS: Partial<Record<Som, Tocador>> = {
-  ...{ piano, eletrico, orgao, violao, baixo, grave, cordas: naipe, solo, vibrafone, flauta },
+  ...{ piano, eletrico, orgao, violao, baixo, grave, cordas: naipe, solo, vibrafone, flauta, ...MAIS },
 }
+/** Os kits com batidas próprias. Os outros dividem as de cima, que têm números diferentes. */
+const KITS: Partial<Record<Som, Record<number, Batida>>> = { eletronica: ELETRONICA }
 /** O chimbal fechado cala o aberto. */
 const abertos = new WeakMap<AudioNode, AudioParam>()
 
 /** Toca uma nota e devolve como soltá-la. Serve para o som ao vivo e para gravar o .wav. */
 export function tocarNota(ctx: BaseAudioContext, saida: AudioNode, som: Som, n: number, v: number, t: number): Soltar {
   const forca = (v / 127) ** 1.25
+  // Enquanto a gravação não chega (ou se ela não vem), o som é feito na hora.
+  const gravado = tocarGravado(ctx, saida, som, n, forca, t)
+  if (gravado) return gravado
   const melodico = MELODICOS[som]
   if (melodico) return melodico(ctx, saida, n, forca, t)
   if (n === 42) abertos.get(saida)?.setTargetAtTime(0, t, 0.008)
-  const volume = BATIDAS[n]?.(ctx, saida, forca, t)
+  const volume = (KITS[som] ?? ACUSTICAS)[n]?.(ctx, saida, forca, t)
   if (n === 46 && volume instanceof AudioParam) abertos.set(saida, volume)
   return () => {}
 }

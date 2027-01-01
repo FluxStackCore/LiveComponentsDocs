@@ -7,21 +7,25 @@ import {
   limparMusica,
   limparNome,
   LIMITES,
-  type Nota,
+  type Mudanca,
   SONS,
   type Dados,
   type Trecho,
 } from '@shared/estudio/musica'
+import type { Retrato } from '@shared/estudio/novidade'
 import { type Estudio, EstudioRoom, type Toque } from './rooms/EstudioRoom'
 
 /** Uma sala só de quem recebeu o endereço, ou a aberta, em que qualquer um entra. */
 const CODIGO = /^([a-z0-9]{12}|aberta)$/
-const TROCA_MS = 1500
+/** A música inteira pode pesar meio megabyte: uma por vez para cada pessoa, e quem pede demais é recusado. */
+const RETRATO_MS = 300
+const FILA_MS = 1500
 
 export class LiveEstudio extends LiveComponent<typeof LiveEstudio.defaultState> {
   static componentName = 'LiveEstudio'
   static publicActions = [
     'entrar',
+    'tudo',
     'apresentar',
     'olhar',
     'hora',
@@ -39,17 +43,15 @@ export class LiveEstudio extends LiveComponent<typeof LiveEstudio.defaultState> 
   ] as const
   static updatableFields = [] as const // tudo passa pelas ações, que conferem o que chega
   static actionRateLimit = { maxCalls: 80, windowMs: 1000 }
+  // A música não fica aqui: as milhares de notas vão uma vez, na entrada, e depois só o que muda (`Novidade`).
   static defaultState = {
     codigo: '',
-    estudio: null as Omit<Estudio, 'notas' | 'faixas'> | null,
-    // Soltas, no primeiro nível: numa lista com `id`, só a nota que mudou viaja.
-    notas: [] as Nota[],
-    faixas: [] as Faixa[],
+    estudio: null as Omit<Estudio, 'faixas' | 'padroes' | 'blocos' | 'secoes' | 'notas'> | null,
   }
 
   private sair?: () => void
   private cor = 1
-  private ultimaTroca = 0
+  private proximoRetrato = 0
 
   private get sala() {
     if (!this.state.codigo) throw new LiveError('FORA', 'Entre numa sala primeiro.')
@@ -58,25 +60,34 @@ export class LiveEstudio extends LiveComponent<typeof LiveEstudio.defaultState> 
 
   // ─── Gente ─────────────────────────────────────────────────────────────────
 
-  async entrar({ codigo, nome, cor }: { codigo: string; nome: string; cor: number }) {
+  async entrar({ codigo, nome, cor }: { codigo: string; nome: string; cor: number }): Promise<Retrato> {
     if (!CODIGO.test(codigo)) throw new LiveError('CODIGO', 'Este endereço não é de uma sala.')
     const anterior = this.state.codigo
-    if (anterior === codigo) return
+    if (anterior === codigo) return this.tudo()
     const sala = this.$room(EstudioRoom, codigo)
     const { rejected } = await sala.join()
     if (rejected) throw new LiveError('CHEIA', 'Esta sala está cheia.')
     this.sair?.()
-    this.sair = sala.on('mudou', ({ campos }) => this.mostrar(sala.meta.estudio, campos))
+    this.sair = sala.on('mudou', () => this.mostrar())
     this.setState({ codigo })
-    this.mostrar(sala.meta.estudio)
+    this.mostrar()
     this.apresentar({ nome, cor })
     if (anterior) await this.$room(EstudioRoom, anterior).leave()
+    return this.tudo()
   }
 
-  private mostrar(tudo: Estudio, campos?: (keyof Estudio)[]) {
-    const { notas, faixas, ...estudio } = tudo
-    if (!campos || campos.includes('notas')) this.state.notas = notas
-    if (!campos || campos.includes('faixas')) this.state.faixas = faixas
+  /** A música inteira, para começar ou recomeçar. */
+  async tudo(): Promise<Retrato> {
+    const agora = Date.now()
+    const espera = this.proximoRetrato - agora
+    if (espera > FILA_MS) throw new LiveError('CALMA', 'Espere um instante e tente de novo.')
+    this.proximoRetrato = Math.max(agora, this.proximoRetrato) + RETRATO_MS
+    if (espera > 0) await Bun.sleep(espera)
+    return this.sala.retrato()
+  }
+
+  private mostrar() {
+    const { faixas: _, padroes: __, blocos: ___, secoes: ____, notas: _____, ...estudio } = this.sala.meta.estudio
     this.state.estudio = estudio
   }
 
@@ -96,7 +107,7 @@ export class LiveEstudio extends LiveComponent<typeof LiveEstudio.defaultState> 
 
   /** O que alguém toca agora, num teclado. Vai para os outros sem passar pelo estado: não fica guardado. */
   tocarNotas({ f, sons }: { f: string; sons: [number, number][] }) {
-    if (!Array.isArray(sons) || !this.state.faixas.some(({ id }) => id === f)) return
+    if (!Array.isArray(sons) || !this.sala.meta.estudio.faixas.some(({ id }) => id === f)) return
     const limpos = sons
       .slice(0, 24)
       .map((som): [number, number] => [Math.round(entre(som?.[0], 0, 127, 60)), Math.round(entre(som?.[1], 0, 127, 0))])
@@ -106,29 +117,35 @@ export class LiveEstudio extends LiveComponent<typeof LiveEstudio.defaultState> 
 
   // ─── Música ────────────────────────────────────────────────────────────────
 
-  editar({ por = [], tirar = [] }: { por?: Nota[]; tirar?: string[] }) {
-    if (!Array.isArray(por) || !Array.isArray(tirar)) return
-    if (!this.sala.editar(por, tirar)) throw new LiveError('CHEIA', `A música chegou a ${LIMITES.notas} notas.`)
+  /** Notas, blocos, padrões e seções: a mudança entra inteira, ou nada dela entra. Devolve a versão em que ela está. */
+  editar(mudanca: Mudanca): number {
+    const v = this.sala.editar(mudanca)
+    if (v === null) throw new LiveError('CHEIA', 'Não coube: a música chegou ao limite do estúdio.')
+    return v
   }
 
-  ajustar(dados: Partial<Dados>) {
-    this.sala.ajustar(dados)
+  ajustar(dados: Partial<Dados>): number {
+    return this.sala.ajustar(dados)
   }
 
   /** Troca a música inteira: arquivo aberto, cópia que o navegador guardou ou `{ seIntacta }` ao voltar para a sala. */
-  abrir({ musica, seIntacta = false }: { musica: unknown; seIntacta?: boolean }) {
+  abrir({ musica, seIntacta = false }: { musica: unknown; seIntacta?: boolean }): number {
     const { sala } = this
-    if (seIntacta && !sala.meta.estudio.intacta) return
-    this.umaPorVez()
+    if (seIntacta && !sala.meta.estudio.intacta) return sala.retrato().v
     const limpa = limparMusica(musica)
     if (limpa.faixas.length === 0) throw new LiveError('VAZIA', 'Não há nenhuma faixa neste arquivo.')
-    sala.abrir(limpa)
+    return this.trocou(sala.abrir(limpa))
   }
 
-  exemplo({ nome }: { nome: Exemplo }) {
+  exemplo({ nome }: { nome: Exemplo }): number | undefined {
     if (!Object.hasOwn(EXEMPLOS, nome)) return
-    this.umaPorVez()
-    this.sala.abrir(EXEMPLOS[nome]())
+    return this.trocou(this.sala.abrir(EXEMPLOS[nome]()))
+  }
+
+  private trocou(v: ReturnType<EstudioRoom['abrir']>): number {
+    if (v === 'cheia') throw new LiveError('CHEIA', 'Esta música tem notas demais para o estúdio.')
+    if (v === 'cedo') throw new LiveError('CALMA', 'Espere um instante para trocar a música de novo.')
+    return v
   }
 
   novaFaixa({ som }: { som: string }) {
@@ -138,12 +155,12 @@ export class LiveEstudio extends LiveComponent<typeof LiveEstudio.defaultState> 
     return id
   }
 
-  mudarFaixa({ id, ...mudanca }: { id: string } & Partial<Omit<Faixa, 'id'>>) {
-    this.sala.mudarFaixa(id, mudanca)
+  mudarFaixa({ id, ...mudanca }: { id: string } & Partial<Omit<Faixa, 'id'>>): number {
+    return this.sala.mudarFaixa(id, mudanca)
   }
 
-  tirarFaixa({ id }: { id: string }) {
-    this.sala.tirarFaixa(id)
+  tirarFaixa({ id }: { id: string }): number {
+    return this.sala.tirarFaixa(id)
   }
 
   // ─── Tocar junto ───────────────────────────────────────────────────────────
@@ -157,16 +174,6 @@ export class LiveEstudio extends LiveComponent<typeof LiveEstudio.defaultState> 
   }
 
   repetir({ trecho }: { trecho: Trecho | null }) {
-    const fim = (this.state.estudio?.compassos ?? 0) * COMPASSO
-    const de = Math.round(entre(trecho?.de, 0, fim, 0))
-    const ate = Math.round(entre(trecho?.ate, 0, fim, 0))
-    this.sala.repetir(trecho && ate - de >= COMPASSO / 4 ? { de, ate } : null)
-  }
-
-  private umaPorVez() {
-    const agora = Date.now()
-    if (agora - this.ultimaTroca < TROCA_MS)
-      throw new LiveError('CALMA', 'Espere um instante para trocar a música de novo.')
-    this.ultimaTroca = agora
+    this.sala.repetir(trecho)
   }
 }

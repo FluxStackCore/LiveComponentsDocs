@@ -442,28 +442,35 @@
 
 /* ===== Faixas ===== */
 .est-faixas {
-  display: grid;
-  grid-template-columns: var(--esquerda) minmax(0, 1fr);
+  position: relative;
   border: 1px solid var(--risco);
   border-top: 0;
   background: var(--folha);
 }
-.est-canto {
+.est-arranjo {
   display: flex;
-  gap: 0.35rem;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.85rem;
   align-items: center;
-  border-right: 1px solid var(--risco);
+  padding: 0.6rem 0.75rem;
   border-bottom: 1px solid var(--risco);
 }
-.est-canto .est-menu > summary {
-  border-color: transparent;
+.est-arranjo .est-grupo {
+  flex-wrap: wrap;
 }
-.est-canto .est-menu-caixa {
+.est-arranjo > .est-da-musica {
+  margin-left: auto;
+}
+.est-nova .est-menu-caixa {
   right: auto;
   left: 0;
 }
-.est-canto > p {
-  padding: 0 0.75rem;
+.est-nome-da-secao {
+  width: 12rem;
+  min-height: 2.25rem;
+  padding: 0 0.6rem;
+  border: 1px solid var(--tinta);
+  font-weight: 700;
 }
 .est-trecho-fora {
   display: inline-flex;
@@ -475,20 +482,121 @@
   font-size: 0.85rem;
   font-weight: 600;
 }
-.est-sons {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
+.est-nova .est-menu-caixa {
+  overflow-y: auto;
+  width: min(44rem, 100vw - 3rem);
+  max-width: none;
+  max-height: min(34rem, 75svh);
+  overscroll-behavior: contain;
 }
-.est-rola {
-  min-width: 0;
+.est-sons {
+  columns: 9.5rem;
+  column-gap: 0.75rem;
+}
+.est-sons section {
+  margin-bottom: 0.6rem;
+  break-inside: avoid;
+}
+.est-sons h3 {
+  padding: 0.3rem 0.6rem 0.15rem;
+  color: var(--tinta-2);
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+.est-sons section > div {
+  display: flex;
+}
+.est-sons section > div > button:first-child {
+  flex: 1;
+  min-height: 2.25rem;
+  font-weight: 600;
+}
+.est-sons .est-ouvir {
+  display: grid;
+  flex: none;
+  place-content: center;
+  width: 2.25rem;
+  padding: 0;
+  color: var(--tinta-2);
+}
+.est-sons .est-ouvir .est-desenho {
+  width: 0.85rem;
+  height: 0.85rem;
+}
+/* Tudo rola junto numa caixa só. As cabeças ficam presas à esquerda, e a régua em cima. */
+.est-linha-do-tempo {
+  --secoes: 1.6rem;
+  --regua: 1.75rem;
+  display: grid;
+  overflow: auto;
+  max-height: max(18rem, 62svh);
+  isolation: isolate;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--tinta-2) transparent;
+}
+.est-canto {
+  position: sticky;
+  top: 0;
+  left: 0;
+  z-index: 6;
+  display: flex;
+  align-items: end;
+  border-right: 1px solid var(--risco);
+  border-bottom: 1px solid var(--risco);
+  background: var(--folha);
+}
+.est-topo-do-tempo {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  overflow: clip;
+  background: var(--folha);
+}
+.est-secoes {
+  position: relative;
+  height: var(--secoes);
+  border-bottom: 1px solid var(--risco);
+}
+.est-secoes > p {
+  position: sticky;
+  left: var(--esquerda);
+  width: max-content;
+  padding: 0.15rem 0.5rem;
+  color: var(--tinta-2);
+  font-size: 0.82rem;
+}
+.est-secao {
+  position: absolute;
+  inset-block: 0;
+  overflow: clip;
+  border-left: 3px solid var(--tinta);
+  background: color-mix(in srgb, var(--tinta) 9%, var(--folha));
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-align: left;
+  white-space: nowrap;
+}
+.est-secao > span {
+  position: sticky;
+  left: var(--esquerda);
+  padding: 0 0.4rem;
+}
+.est-secao:hover {
+  background: color-mix(in srgb, var(--tinta) 18%, var(--folha));
+}
+.est-secao[aria-pressed="true"] {
+  background: var(--tinta);
+  color: var(--papel);
 }
 .est-regua {
   position: relative;
-  display: grid;
-  grid-template-columns: repeat(var(--compassos), minmax(0, 1fr));
+  display: block;
+  overflow: clip;
   width: 100%;
-  height: 100%;
-  min-height: 2.25rem;
+  height: var(--regua);
   border-bottom: 1px solid var(--risco);
   color: var(--tinta-2);
   font-size: 0.8rem;
@@ -497,14 +605,18 @@
   text-align: left;
   touch-action: none;
 }
-.est-regua span {
-  overflow: hidden;
-  padding: 0.55rem 0.35rem;
+.est-regua > span {
+  position: absolute;
+  inset-block: 0;
+  padding: 0.25rem 0.35rem;
   border-left: 1px solid var(--risco);
   pointer-events: none;
 }
-.est-regua span:first-child {
-  border-left: 0;
+.est-regua > span:first-child {
+  border-left-color: transparent;
+}
+.est-regua > span[data-fora] {
+  opacity: 0.5;
 }
 .est-trecho {
   position: absolute;
@@ -513,7 +625,22 @@
   background: color-mix(in srgb, var(--acento) 22%, transparent);
   pointer-events: none;
 }
+/* A cabeça da agulha */
+.est-ponteiro {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  margin-left: calc(1px - 0.35rem);
+  border: 0.35rem solid transparent;
+  border-top: 0.5rem solid var(--tinta);
+  border-bottom: 0;
+  pointer-events: none;
+}
 .est-cabecas {
+  position: sticky;
+  left: 0;
+  z-index: 4;
+  background: var(--folha);
   border-right: 1px solid var(--risco);
 }
 .est-cabeca {
@@ -525,9 +652,6 @@
   height: var(--pista);
   padding: 0 0.6rem 0 0.9rem;
   border-bottom: 1px solid var(--risco);
-}
-.est-cabeca:last-child {
-  border-bottom: 0;
 }
 .est-cabeca[data-escolhida] {
   background: color-mix(in srgb, var(--cor) 13%, var(--folha));
@@ -543,6 +667,33 @@
     var(--cor) calc(var(--nivel, 0) * 100%),
     color-mix(in srgb, var(--cor) 28%, var(--folha)) 0
   );
+}
+/* A gravação do instrumento está chegando: um traço corre no pé da cabeça da faixa. */
+.est-chegando {
+  position: absolute;
+  inset: auto 0 0 0.4rem;
+  overflow: hidden;
+  height: 3px;
+}
+.est-chegando::before {
+  display: block;
+  width: 35%;
+  height: 100%;
+  background: var(--cor);
+  content: "";
+  animation: est-chegando 1.2s ease-in-out infinite alternate;
+}
+@keyframes est-chegando {
+  to {
+    translate: 186%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .est-chegando::before {
+    width: 100%;
+    opacity: 0.5;
+    animation: none;
+  }
 }
 .est-nome {
   grid-row: 1;
@@ -601,49 +752,170 @@
   background: var(--cor-2);
   color: #13211f;
 }
+.est-pistas {
+  overflow: clip;
+  touch-action: pan-x pan-y;
+}
+.est-pistas:focus {
+  outline: none;
+}
+.est-pistas:focus-visible {
+  box-shadow: inset 0 0 0 3px var(--acento);
+}
 .est-pistas-dentro {
   position: relative;
 }
+/* O que passa do fim da música é mais escuro, mas aceita blocos: ela cresce. */
+.est-depois-do-fim {
+  position: absolute;
+  inset-block: 0;
+  right: 0;
+  background: color-mix(in srgb, var(--risco) 38%, transparent);
+}
+.est-pistas-dentro > .est-riscos {
+  background: linear-gradient(to right, var(--risco) 1px, transparent 1px);
+}
 .est-pista {
   position: relative;
-  display: block;
-  width: 100%;
   height: var(--pista);
+  /* A faixa que está fora da vista não gasta nada. */
+  content-visibility: auto;
   border-bottom: 1px solid var(--risco);
-  background: repeating-linear-gradient(to right, var(--risco) 0 1px, transparent 1px calc(100% / var(--compassos)));
 }
-.est-pista:last-of-type {
-  border-bottom: 0;
+.est-bloco {
+  position: absolute;
+  inset-block: 0.2rem;
+  display: grid;
+  align-content: start;
+  overflow: clip;
+  border-right: 1px solid transparent;
+  /* Sombra, e não borda: o desenho de dentro começa exatamente na beira. */
+  box-shadow:
+    inset 3px 0 0 var(--cor),
+    inset 0 0 0 1px color-mix(in srgb, var(--cor) 55%, var(--folha));
+  background: color-mix(in srgb, var(--cor) var(--forca-do-fundo, 15%), var(--folha));
+  background-clip: padding-box;
+  color: var(--tinta);
+  cursor: grab;
+  text-align: left;
 }
-.est-blocos,
+/* Cada padrão da faixa tem uma letra e um fundo. Os que tocam o mesmo que o aberto levam o nome em destaque. */
+.est-bloco[data-tom="1"] {
+  --forca-do-fundo: 32%;
+}
+.est-bloco[data-tom="2"] {
+  --forca-do-fundo: 6%;
+}
+.est-bloco[data-tom="3"] {
+  --forca-do-fundo: 23%;
+}
+.est-bloco > span {
+  overflow: hidden;
+  height: 0.95rem;
+  padding: 0 0.25rem 0 0.6rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 0.95rem;
+  text-overflow: clip;
+  white-space: nowrap;
+}
+.est-bloco[data-irmao] > span {
+  background: color-mix(in srgb, var(--cor) 50%, var(--folha));
+}
+.est-bloco[data-aberto] {
+  box-shadow:
+    inset 3px 0 0 var(--cor),
+    inset 0 0 0 1.5px var(--cor);
+}
+.est-bloco[aria-pressed="true"] {
+  z-index: 1;
+  outline: 2px solid var(--tinta);
+  outline-offset: -1px;
+  touch-action: none;
+}
 .est-miniatura {
   position: absolute;
-  inset: 0.3rem 0;
+  inset: 1.1rem 0 0.15rem;
   width: 100%;
-  height: calc(100% - 0.6rem);
+  height: calc(100% - 1.25rem);
+  fill: var(--cor);
   pointer-events: none;
 }
-.est-blocos {
-  fill: var(--cor);
-  opacity: 0.16;
+/* Um risco e um bico onde o padrão começa de novo */
+.est-voltas {
+  position: absolute;
+  inset-block: 0;
+  right: 0;
+  background:
+    linear-gradient(135deg, var(--tinta) 0.3rem, transparent 0),
+    linear-gradient(to right, color-mix(in srgb, var(--tinta) 45%, transparent) 1px, transparent 1px);
+  pointer-events: none;
 }
-.est-miniatura {
-  fill: var(--cor);
-  inset-block: 0.5rem;
-  height: calc(100% - 1rem);
+/* As pontas que esticam. Com o dedo, elas ficam por fora do bloco escolhido, para ele continuar fácil de arrastar. */
+.est-bloco::before,
+.est-bloco::after {
+  position: absolute;
+  inset-block: 0;
+  z-index: 1;
+  width: min(8px, 25%);
+  cursor: ew-resize;
+  content: "";
 }
-.est-pista[data-muda] svg {
+.est-bloco::before {
+  left: 0;
+}
+.est-bloco::after {
+  right: 0;
+}
+.est-bloco:hover::before,
+.est-bloco:hover::after,
+.est-bloco[aria-pressed="true"]::before,
+.est-bloco[aria-pressed="true"]::after {
+  background: color-mix(in srgb, var(--tinta) 45%, transparent);
+}
+.est-linha-do-tempo[data-arrastando="move"] * {
+  cursor: grabbing;
+}
+.est-linha-do-tempo[data-arrastando="estica"] * {
+  cursor: ew-resize;
+}
+.est-pista[data-muda] {
   filter: grayscale(1);
-  opacity: 0.35;
-}
-.est-pista[data-muda] .est-blocos {
-  opacity: 0.1;
+  opacity: 0.45;
 }
 .est-janela {
   position: absolute;
-  inset-block: 0;
+  inset-block: 0.95rem 0;
   border: 2px solid var(--cor);
   pointer-events: none;
+}
+/* O lugar vazio escolhido: é onde se cola e se cria. */
+.est-lugar {
+  position: absolute;
+  display: flex;
+  min-width: 2px;
+  background: color-mix(in srgb, var(--cor) 14%, transparent);
+  box-shadow: inset 2px 0 0 var(--cor);
+  pointer-events: none;
+}
+.est-criar {
+  display: grid;
+  flex: none;
+  place-content: center;
+  min-width: 2rem;
+  width: min(100%, 3.25rem);
+  color: var(--tinta);
+  pointer-events: auto;
+}
+.est-criar:hover {
+  background: var(--cor);
+  color: var(--folha);
+}
+.est-dica {
+  padding: 0.45rem 0.9rem;
+  border-top: 1px solid var(--risco);
+  color: var(--tinta-2);
+  font-size: 0.88rem;
 }
 .est-agulha {
   position: absolute;
@@ -688,6 +960,63 @@
 }
 .est-editor {
   min-width: 0;
+}
+.est-padrao {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  align-items: end;
+  padding: 0.6rem 0.75rem 0;
+}
+.est-padrao > p,
+.est-repetido {
+  display: flex;
+  flex: 1 1 18rem;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.85rem;
+  align-items: center;
+  min-height: 2.25rem;
+  color: var(--tinta-2);
+}
+.est-repetido {
+  padding-left: 0.75rem;
+  border-left: 4px solid var(--cor);
+  color: var(--tinta);
+}
+.est-padrao label > span {
+  display: block;
+  font-size: 0.8rem;
+}
+.est-padrao label input {
+  width: 9rem;
+  min-height: 2.25rem;
+  padding: 0 0.6rem;
+  border: 1px solid var(--risco);
+  font-weight: 700;
+}
+.est-padrao .est-numero {
+  grid-template-columns: 2.4rem 3.2rem 2.4rem;
+}
+.est-padrao .est-numero > span {
+  white-space: nowrap;
+}
+.est-sem-bloco {
+  display: grid;
+  gap: 0.75rem;
+  place-content: center;
+  place-items: center;
+  min-height: 20rem;
+  padding: 1.5rem;
+  text-align: center;
+}
+.est-sem-bloco > p:first-child {
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+.est-sem-bloco .est-texto {
+  border-color: var(--acento);
+  background: var(--acento);
+  color: var(--sobre-acento);
 }
 .est-editor-barra {
   display: flex;
@@ -979,6 +1308,11 @@
   padding: 0.75rem 0;
   color: var(--tinta-2);
 }
+.est-creditos {
+  flex-basis: 100%;
+  max-width: 90ch;
+  font-size: 0.85rem;
+}
 .est-aviso {
   position: fixed;
   bottom: 1.25rem;
@@ -1075,6 +1409,24 @@
   .est-trecho-fora {
     font-size: 0;
   }
+  .est-arranjo {
+    gap: 0.4rem;
+    padding: 0.5rem;
+  }
+  .est-arranjo > .est-dos-blocos,
+  .est-arranjo > .est-da-secao,
+  .est-arranjo > .est-da-musica,
+  .est-arranjo > .est-zoom {
+    display: contents;
+  }
+  .est-nome-da-secao {
+    width: 9.5rem;
+  }
+  .est-arranjo .est-texto,
+  .est-arranjo .est-menu > summary {
+    padding: 0 0.5rem;
+    font-size: 0.88rem;
+  }
   .est-editor[data-kit] .est-rolo {
     grid-template-columns: 5.5rem minmax(0, 1fr);
   }
@@ -1101,6 +1453,24 @@
 }
 /* Sem teclado de computador, as letras só confundem. */
 @media (pointer: coarse) and (hover: none) {
+  .est-dica {
+    display: none;
+  }
+  .est-bloco[aria-pressed="true"] {
+    overflow: visible;
+  }
+  .est-bloco[aria-pressed="true"][data-aberto]::before,
+  .est-bloco[aria-pressed="true"][data-aberto]::after {
+    width: 1.5rem;
+    background: linear-gradient(var(--papel) 0 0) center / 2px 40% no-repeat var(--tinta);
+    opacity: 0.85;
+  }
+  .est-bloco[aria-pressed="true"][data-aberto]::before {
+    left: -1.6rem;
+  }
+  .est-bloco[aria-pressed="true"][data-aberto]::after {
+    right: -1.5rem;
+  }
   .est-piano kbd,
   .est-almofadas kbd {
     display: none;

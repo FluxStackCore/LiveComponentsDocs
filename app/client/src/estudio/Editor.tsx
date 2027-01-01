@@ -1,9 +1,23 @@
 'use client'
-// O editor da faixa escolhida: notas desenhadas numa grade, ou as peças do kit.
-import { type PointerEvent, useEffect, useMemo, useRef, useState } from 'react'
-import { COMPASSO, type Dados, ehKit, ESCALAS, type Faixa, type Nota, novoId, PECAS } from '@shared/estudio/musica'
-import type { Janela } from './Faixas'
-import { BotaoDesenho, Deslizante, type Traduzir } from './pecas'
+// O editor do bloco escolhido: as notas do padrão dele desenhadas numa grade, ou as peças do kit.
+import { type PointerEvent, type RefObject, useEffect, useMemo, useRef, useState } from 'react'
+import { tamanhoDoPadrao } from '@shared/estudio/arranjo'
+import {
+  type Bloco,
+  COMPASSO,
+  type Dados,
+  ehKit,
+  ESCALAS,
+  type Faixa,
+  LIMITES,
+  type Nota,
+  novoId,
+  type Padrao,
+  PECAS,
+} from '@shared/estudio/musica'
+import type { Zona } from './Faixas'
+import { BotaoDesenho, Campo, Deslizante, Numero, type Traduzir } from './pecas'
+import type { Arranjo } from './useArranjo'
 import { variaveis } from './util'
 import { ehPreta, nomeDaNota } from './notas'
 import type { Sala } from './useSala'
@@ -59,32 +73,40 @@ export function Editor({
   som,
   t,
   faixa,
-  janela,
-  setJanela,
+  bloco,
+  padrao,
+  arranjo,
   grade,
   setGrade,
+  zona,
 }: {
   sala: Sala
   som: SomDoEstudio
   t: Traduzir
   faixa: Faixa
-  janela: Janela
-  setJanela: (janela: Janela) => void
+  bloco: Bloco
+  padrao: Padrao
+  arranjo: Arranjo
   grade: number
   setGrade: (grade: number) => void
+  zona: RefObject<Zona>
 }) {
-  const { dados, editar } = sala
+  const { dados } = sala
+  const { janela, setJanela } = arranjo
+  const editar = (por: Nota[], tirar: string[] = []) => {
+    if (por.length + tirar.length > 0) sala.editar({ notas: { por, tirar } })
+  }
   const kit = ehKit(faixa.som)
   const passo = kit ? Math.min(grade, 24) : grade
   const comeco = janela.compasso * COMPASSO
   const largura = janela.quantos * COMPASSO
-  const fim = dados.compassos * COMPASSO
+  const fim = padrao.c * COMPASSO
 
   const linhas = useMemo(() => linhasDe(faixa, dados, t), [faixa, dados, t])
-  const daFaixa = useMemo(() => sala.notas.filter(({ f }) => f === faixa.id), [sala.notas, faixa.id])
+  const doPadrao = useMemo(() => sala.notas.filter(({ p }) => p === padrao.id), [sala.notas, padrao.id])
   const visiveis = useMemo(
-    () => daFaixa.filter(({ i, d }) => i < comeco + largura && i + d > comeco),
-    [daFaixa, comeco, largura],
+    () => doPadrao.filter(({ i, d }) => i < comeco + largura && i + d > comeco),
+    [doPadrao, comeco, largura],
   )
 
   const [gesto, setGesto] = useState<Gesto | null>(null)
@@ -98,15 +120,22 @@ export function Editor({
   const rolagem = useRef<HTMLDivElement>(null)
   const agulha = useRef<HTMLDivElement>(null)
 
-  const escolhidas = daFaixa.filter(({ id }) => selecao.has(id))
+  const escolhidas = doPadrao.filter(({ id }) => selecao.has(id))
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: outra faixa, outra seleção, e a altura certa
+  const faixaVista = useRef('')
+  // biome-ignore lint/correctness/useExhaustiveDependencies: outro padrão, outra seleção, e a altura certa
   useEffect(() => {
     setSelecao(new Set())
     setGesto(null)
     const caixa = rolagem.current
+    const outraFaixa = faixaVista.current !== faixa.id
+    faixaVista.current = faixa.id
     if (!caixa || kit) return
-    const alturas = daFaixa.map(({ n }) => n)
+    const alturas = doPadrao.map(({ n }) => n)
+    const noAlto = AGUDA - (caixa.scrollTop / caixa.scrollHeight) * linhas.length
+    const cabem = (caixa.clientHeight / caixa.scrollHeight) * linhas.length
+    // Na mesma faixa, a altura só muda se as notas do outro padrão não estão à vista.
+    if (!outraFaixa && (alturas.length === 0 || alturas.some((n) => n < noAlto && n > noAlto - cabem))) return
     const meio =
       alturas.length > 0
         ? (Math.max(...alturas) + Math.min(...alturas)) / 2
@@ -115,26 +144,29 @@ export function Editor({
           : 64
     const altura = caixa.scrollHeight / linhas.length
     caixa.scrollTop = (AGUDA - meio) * altura - caixa.clientHeight / 2
-  }, [faixa.id, faixa.som, sala.codigo])
+  }, [padrao.id, faixa.som, sala.codigo])
 
   // ─── A agulha ──────────────────────────────────────────────────────────────
 
   const { aoQuadro, tocando } = som
-  const janelaAtual = useAtual({ janela, acompanha, tocando })
-  const trocar = useAtual(setJanela)
+  const agora = useAtual({ janela, acompanha, tocando, bloco, padrao, daFaixa: arranjo.daFaixa, abrir: arranjo.abrir })
   useEffect(
     () =>
       aoQuadro((ponto) => {
-        const { janela, acompanha, tocando } = janelaAtual.current
-        const parte = (ponto - janela.compasso * COMPASSO) / (janela.quantos * COMPASSO)
-        const dentro = parte >= 0 && parte < 1
+        const { janela, acompanha, tocando, bloco, padrao, daFaixa, abrir } = agora.current
+        // O ponto da música, contado dentro do padrão que o bloco repete.
+        const compasso = Math.floor(ponto / COMPASSO)
+        const noBloco = ponto >= 0 && compasso >= bloco.em && compasso < bloco.em + bloco.c
+        const dele = (((bloco.de + compasso - bloco.em) % padrao.c) + padrao.c) % padrao.c
+        const parte = (dele + ponto / COMPASSO - compasso - janela.compasso) / janela.quantos
+        const dentro = noBloco && parte >= 0 && parte < 1
         if (agulha.current) {
           agulha.current.hidden = !dentro
           if (dentro) agulha.current.style.left = `${parte * 100}%`
         }
-        if (acompanha && tocando && !dentro && ponto >= 0) {
-          trocar.current({ ...janela, compasso: Math.floor(ponto / COMPASSO / janela.quantos) * janela.quantos })
-        }
+        if (!acompanha || !tocando || dentro || ponto < 0) return
+        const alvo = noBloco ? bloco : daFaixa.find(({ em, c }) => compasso >= em && compasso < em + c)
+        if (alvo) abrir(alvo.id, compasso)
       }),
     [aoQuadro],
   )
@@ -149,7 +181,7 @@ export function Editor({
     return { x, y, linha, tique: Math.min(comeco + largura - 1, Math.max(comeco, comeco + x * largura)) }
   }
   const casa = (tique: number) => Math.floor(tique / passo) * passo
-  const naCasa = (n: number, i: number) => daFaixa.filter((nota) => nota.n === n && nota.i >= i && nota.i < i + passo)
+  const naCasa = (n: number, i: number) => doPadrao.filter((nota) => nota.n === n && nota.i >= i && nota.i < i + passo)
 
   function apertou(evento: PointerEvent<HTMLDivElement>) {
     if (evento.button !== 0) return
@@ -157,7 +189,7 @@ export function Editor({
     const { x, y, linha, tique } = ponto(evento)
     const n = linhas[linha]?.n ?? 60
     const alvo = evento.target instanceof HTMLElement ? evento.target.closest<HTMLElement>('[data-nota]') : null
-    const nota = alvo ? daFaixa.find(({ id }) => id === alvo.dataset.nota) : undefined
+    const nota = alvo ? doPadrao.find(({ id }) => id === alvo.dataset.nota) : undefined
 
     if (laco || (evento.shiftKey && !nota)) return setGesto({ tipo: 'laco', x0: x, y0: y, x1: x, y1: y })
     if (kit) {
@@ -165,7 +197,7 @@ export function Editor({
       if (jaTem.length > 0) return setGesto({ tipo: 'apaga', ids: new Set(jaTem.map(({ id }) => id)) })
       const nova: Nota = {
         id: novoId(),
-        f: faixa.id,
+        p: padrao.id,
         i: casa(tique),
         d: Math.min(12, passo),
         n,
@@ -193,7 +225,7 @@ export function Editor({
     const i = casa(tique)
     setGesto({
       tipo: 'desenha',
-      nota: { id: novoId(), f: faixa.id, i, d: Math.min(fim - i, Math.max(passo, ultimaDuracao.current)), n, v: 100 },
+      nota: { id: novoId(), p: padrao.id, i, d: Math.min(fim - i, Math.max(passo, ultimaDuracao.current)), n, v: 100 },
     })
   }
 
@@ -211,7 +243,7 @@ export function Editor({
         som.provar(faixa, n)
         return setGesto({
           tipo: 'pinta',
-          notas: new Map(gesto.notas).set(chave, { id: novoId(), f: faixa.id, i, d: Math.min(12, passo), n, v: 100 }),
+          notas: new Map(gesto.notas).set(chave, { id: novoId(), p: padrao.id, i, d: Math.min(12, passo), n, v: 100 }),
         })
       }
       case 'apaga': {
@@ -287,7 +319,7 @@ export function Editor({
 
   // ─── Copiar, colar, duplicar ───────────────────────────────────────────────
 
-  const doTrecho = () => daFaixa.filter(({ i }) => i >= comeco && i < comeco + largura)
+  const doTrecho = () => doPadrao.filter(({ i }) => i >= comeco && i < comeco + largura)
   const copiar = () => {
     const notas = escolhidas.length > 0 ? escolhidas : doTrecho()
     if (notas.length === 0) return
@@ -297,7 +329,7 @@ export function Editor({
   const porEm = (notas: Nota[], inicio: number) => {
     const novas = notas.flatMap((nota) => {
       const i = inicio + nota.i
-      return i < 0 || i >= fim ? [] : [{ ...nota, id: novoId(), f: faixa.id, i, d: Math.min(nota.d, fim - i) }]
+      return i < 0 || i >= fim ? [] : [{ ...nota, id: novoId(), p: padrao.id, i, d: Math.min(nota.d, fim - i) }]
     })
     editar(novas)
     setSelecao(new Set(novas.map(({ id }) => id)))
@@ -307,16 +339,25 @@ export function Editor({
     if (copia && copia.kit === kit) porEm(copia.notas, comeco)
   }
   const proxima = comeco + largura
+  const depois = Math.max(padrao.c, janela.compasso + janela.quantos * 2)
+  /** Repete o trecho logo depois dele. No fim do padrão, ele cresce para caber. */
   const duplicar = () => {
-    if (proxima >= fim) return
-    const notas = doTrecho().map((nota) => ({ ...nota, i: nota.i - comeco }))
+    const limite = depois * COMPASSO
+    const novas = doTrecho().flatMap((nota) => {
+      const i = nota.i + largura
+      return i < limite ? [{ ...nota, id: novoId(), i, d: Math.min(nota.d, limite - i) }] : []
+    })
+    const tamanho = depois > padrao.c ? tamanhoDoPadrao(arranjo.musica, bloco.id, depois) : {}
+    if (novas.length === 0 && depois === padrao.c) return
+    if (!sala.editar({ ...tamanho, notas: { por: novas } })) return
     setJanela({ ...janela, compasso: janela.compasso + janela.quantos })
-    if (notas.length > 0) porEm(notas, proxima)
+    setSelecao(new Set(novas.map(({ id }) => id)))
   }
 
-  const atalhos = useAtual({ apagar, copiar, colar, selecao, escolhidas, editar, faixa })
+  const atalhos = useAtual({ apagar, copiar, colar, selecao, escolhidas, editar })
   useEffect(() => {
     const tecla = (evento: KeyboardEvent) => {
+      if (zona.current !== 'notas') return
       if (evento.target instanceof Element && evento.target.closest('input:not([type=range]), select, textarea')) return
       const { apagar, copiar, colar, selecao, escolhidas, editar } = atalhos.current
       const comando = evento.ctrlKey || evento.metaKey
@@ -333,7 +374,7 @@ export function Editor({
     }
     window.addEventListener('keydown', tecla)
     return () => window.removeEventListener('keydown', tecla)
-  }, [kit])
+  }, [kit, zona])
 
   // ─── O que aparece ─────────────────────────────────────────────────────────
 
@@ -346,11 +387,47 @@ export function Editor({
     return [...visiveis.filter(({ id }) => !ids.has(id)), ...rascunho]
   }, [gesto, visiveis])
   const linhaDe = useMemo(() => new Map(linhas.map(({ n }, linha) => [n, linha])), [linhas])
+  const nome = arranjo.nomes.get(padrao.id) ?? ''
+  const usos = sala.blocos.filter(({ p }) => p === padrao.id).length
   const forca =
     escolhidas.length > 0 ? Math.round(escolhidas.reduce((soma, { v }) => soma + v, 0) / escolhidas.length) : 100
 
   return (
     <section className="est-editor" data-cor={faixa.cor} data-kit={kit || undefined} aria-label={t('editor')}>
+      <div className="est-padrao">
+        <label>
+          <span>{t('padrao')}</span>
+          <Campo
+            key={padrao.id}
+            valor={nome}
+            maxLength={LIMITES.nome}
+            aria-label={t('nomeDoPadrao')}
+            aoMudar={(novo) => sala.editar({ padroes: { por: [{ ...padrao, nome: novo }] } })}
+          />
+        </label>
+        <Numero
+          rotulo={t('tamanho')}
+          valor={padrao.c}
+          min={1}
+          max={LIMITES.padrao}
+          aoMudar={(c) => arranjo.mudar(tamanhoDoPadrao(arranjo.musica, bloco.id, c))}
+        />
+        {usos > 1 ? (
+          <div className="est-repetido">
+            <p>{t('valePara', { count: usos })}</p>
+            <button
+              type="button"
+              className="est-texto"
+              title={t('independenteSobre')}
+              onClick={() => arranjo.separar(bloco.id)}
+            >
+              {t('independente')}
+            </button>
+          </div>
+        ) : (
+          <p>{t(bloco.c === 1 ? 'ondeTocaUm' : 'ondeToca', { de: bloco.em + 1, ate: bloco.em + bloco.c })}</p>
+        )}
+      </div>
       <div className="est-editor-barra" role="toolbar" aria-label={t('editor')}>
         <div className="est-grupo">
           <BotaoDesenho
@@ -364,7 +441,7 @@ export function Editor({
               ? t('compassoUm', { de: janela.compasso + 1 })
               : t('compassoVarios', {
                   de: janela.compasso + 1,
-                  ate: Math.min(dados.compassos, janela.compasso + janela.quantos),
+                  ate: Math.min(padrao.c, janela.compasso + janela.quantos),
                 })}
           </output>
           <BotaoDesenho
@@ -383,7 +460,7 @@ export function Editor({
               setJanela({ quantos, compasso: Math.floor(janela.compasso / quantos) * quantos })
             }}
           >
-            {[1, 2, 4].map((quantos) => (
+            {[...new Set([1, 2, 4, 8, janela.quantos])].map((quantos) => (
               <option key={quantos} value={quantos}>
                 {t('quantosCompassos', { count: quantos })}
               </option>
@@ -413,7 +490,7 @@ export function Editor({
           <button
             type="button"
             className="est-texto"
-            disabled={proxima >= fim}
+            disabled={depois > LIMITES.padrao}
             onClick={duplicar}
             title={t('duplicarSobre')}
           >
