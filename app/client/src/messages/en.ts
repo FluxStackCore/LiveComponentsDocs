@@ -146,5 +146,6 @@ export default {
     escolhaImagem: 'Image up to 2 MB',
     progresso: 'Upload progress',
     imagemEnviada: 'The uploaded image',
+    envioRecusado: 'The upload did not go through. The image must be a PNG, JPEG or WebP, up to 2 MB.',
   },
 } satisfies Same<typeof ptBR>

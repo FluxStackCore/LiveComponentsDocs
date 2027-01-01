@@ -139,5 +139,6 @@ export default {
     escolhaImagem: 'Imagem de até 2 MB',
     progresso: 'Progresso do envio',
     imagemEnviada: 'A imagem enviada',
+    envioRecusado: 'O envio não deu certo. A imagem precisa ser PNG, JPEG ou WebP, com até 2 MB.',
   },
 }

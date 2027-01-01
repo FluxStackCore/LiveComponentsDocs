@@ -25,7 +25,7 @@ export function Envio({ textos }: { textos: TextsOf<'demos'> }) {
       </label>
       <progress value={progresso} max={100} aria-label={t('progresso')} />
       {endereco && <img src={endereco} alt={t('imagemEnviada')} width={96} />}
-      {erro && <p role="alert">{erro}</p>}
+      {erro && <p role="alert">{t('envioRecusado')}</p>}
     </div>
   )
 }

@@ -133,11 +133,13 @@ export function Envio() {
       />
       <progress value={progresso} max={100} />
       {endereco && <img src={endereco} alt="A imagem enviada" width={96} />}
-      {erro && <p role="alert">{erro}</p>}
+      {erro && <p role="alert">Não deu certo. Envie PNG, JPEG ou WebP de até 2 MB.</p>}
     </div>
   )
 }
 ```
+
+O motivo que chega em `erro` vem do framework, em inglês. Serve para você investigar; na tela, escreva a sua frase.
 
 Os arquivos vão para a pasta `uploads/`, com um nome sorteado, e abrem em `/api/uploads/...`.
 
