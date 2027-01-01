@@ -31,11 +31,11 @@ function clientComponents(node: ReactNode, found = new Set<ComponentType>()): Co
 }
 
 export function LivePage({
-  params = {},
+  params,
   ssr = true,
   children,
 }: {
-  /** params da rota — repasse o `params` que a página recebeu, p/ useParams() funcionar */
+  /** Só para trocar o que useParams() devolve aqui dentro; os da rota ele já conhece. */
   params?: RouteParams
   /** `false`: os children só renderizam no navegador (o HTML traz um placeholder). */
   ssr?: boolean
@@ -43,7 +43,7 @@ export function LivePage({
 }) {
   // O do modelo traz título, fundo e margens próprios. Aqui quem cuida disso é a página.
   return (
-    <LiveShell params={params} ssr={ssr} preload={ssr ? clientComponents(children) : []}>
+    <LiveShell {...(params && { params })} ssr={ssr} preload={ssr ? clientComponents(children) : []}>
       {children}
     </LiveShell>
   )

@@ -1,6 +1,7 @@
 import type { CliCommand } from '@core/plugins/types'
 import { promises as fs } from 'fs'
 import path from 'path'
+import { templateEngine } from '@core/cli/generators/template-engine'
 
 // ===== SERVER TEMPLATES =====
 
@@ -37,21 +38,19 @@ export class ${name} extends LiveComponent<typeof ${name}.defaultState> {
     count: 0
   }
 
-  // Declarar propriedades do estado (criadas dinamicamente)
-  declare count: number
 ${constructorBlock}
   async increment() {
-    this.count++
-    return { success: true, count: this.count }
+    this.state.count++
+    return { success: true, count: this.state.count }
   }
 
   async decrement() {
-    this.count--
-    return { success: true, count: this.count }
+    this.state.count--
+    return { success: true, count: this.state.count }
   }
 
   async reset() {
-    this.count = 0
+    this.state.count = 0
     return { success: true }
   }
 }
@@ -64,8 +63,8 @@ ${clientLink}
 
 export class ${name} extends LiveComponent<typeof ${name}.defaultState> {
   static componentName = '${name}'
-  static publicActions = ['submit', 'reset', 'setValue'] as const // setValue: usado pelo $field
-  static updatableFields = ['name', 'email', 'message']
+  static publicActions = ['submit', 'reset'] as const
+  static updatableFields = ['name', 'email', 'message'] // os campos que a tela grava com $field
   static defaultState = {
     name: '',
     email: '',
@@ -79,7 +78,7 @@ ${constructorBlock}
       throw new Error('Nome e email são obrigatórios')
     }
     this.setState({ submitted: true, submittedAt: new Date().toISOString() })
-    console.log(\`📝 Form submitted:\`, { name: this.state.name, email: this.state.email })
+    console.log(\`📝 Formulário enviado:\`, { name: this.state.name, email: this.state.email })
     return { success: true, data: this.state }
   }
 
@@ -97,8 +96,8 @@ ${clientLink}
 
 export class ${name} extends LiveComponent<typeof ${name}.defaultState> {
   static componentName = '${name}'
-  static publicActions = ['sendMessage', 'setUsername', 'setValue'] as const // setValue: usado pelo $field
-  static updatableFields = ['username', 'currentMessage']
+  static publicActions = ['sendMessage', 'setUsername'] as const
+  static updatableFields = ['username', 'currentMessage'] // os campos que a tela grava com $field
   static defaultState = {
     messages: [] as Array<{ id: string; text: string; username: string; timestamp: string }>,
     username: '',
@@ -106,7 +105,7 @@ export class ${name} extends LiveComponent<typeof ${name}.defaultState> {
   }
 ${constructorBlock}
   async sendMessage(payload: { text: string }) {
-    if (!payload.text?.trim()) throw new Error('Message cannot be empty')
+    if (!payload.text?.trim()) throw new Error('Escreva a mensagem')
     const message = {
       id: \`msg-\${Date.now()}-\${Math.random().toString(36).slice(2, 9)}\`,
       text: payload.text.trim(),
@@ -120,7 +119,7 @@ ${constructorBlock}
 
   async setUsername(payload: { username: string }) {
     if (!payload.username?.trim() || payload.username.length > 20) {
-      throw new Error('Username must be 1-20 characters')
+      throw new Error('O nome tem de 1 a 20 caracteres')
     }
     this.setState({ username: payload.username.trim() })
     return { success: true }
@@ -138,23 +137,20 @@ export class ${name} extends LiveComponent<typeof ${name}.defaultState> {
   static publicActions = ['updateMessage', 'increment', 'reset'] as const
   static updatableFields = [] // o navegador só muda o estado pelas actions
   static defaultState = {
-    message: 'Hello from ${name}!',
+    message: 'Olá, aqui é ${name}!',
     count: 0
   }
 
-  // Declarar propriedades do estado (criadas dinamicamente)
-  declare message: string
-  declare count: number
 ${constructorBlock}
   async updateMessage(payload: { message: string }) {
-    if (!payload.message?.trim()) throw new Error('Message cannot be empty')
-    this.message = payload.message.trim()
+    if (!payload.message?.trim()) throw new Error('Escreva a mensagem')
+    this.state.message = payload.message.trim()
     return { success: true }
   }
 
   async increment() {
-    this.count++
-    return { success: true, count: this.count }
+    this.state.count++
+    return { success: true, count: this.state.count }
   }
 
   async reset() {
@@ -177,11 +173,9 @@ import { Live } from '@/core/client'
 import { ${name} } from '@server/live/${name}'
 
 export function ${name}Demo() {
-  const counter = Live.use(${name}, {
-    initialState: ${name}.defaultState
-  })
+  const counter = Live.use(${name})
 
-  if (!counter.$connected) return <div className="p-8 text-center text-gray-500">Conectando...</div>
+  if (!counter.$ready) return <div className="p-8 text-center text-gray-500">Conectando...</div>
 
   return (
     <div className="p-6 bg-white rounded-xl shadow-sm border">
@@ -190,7 +184,7 @@ export function ${name}Demo() {
       <div className="flex gap-2 justify-center">
         <button onClick={() => counter.decrement()} disabled={counter.count <= 0} className="px-4 py-2 bg-red-500 text-white rounded-lg disabled:opacity-50">-</button>
         <button onClick={() => counter.increment()} className="px-4 py-2 bg-blue-500 text-white rounded-lg">+</button>
-        <button onClick={() => counter.reset()} className="px-4 py-2 bg-gray-500 text-white rounded-lg">Reset</button>
+        <button onClick={() => counter.reset()} className="px-4 py-2 bg-gray-500 text-white rounded-lg">Zerar</button>
       </div>
     </div>
   )
@@ -204,11 +198,9 @@ import { Live } from '@/core/client'
 import { ${name} } from '@server/live/${name}'
 
 export function ${name}Demo() {
-  const form = Live.use(${name}, {
-    initialState: ${name}.defaultState
-  })
+  const form = Live.use(${name})
 
-  if (!form.$connected) return <div className="p-8 text-center text-gray-500">Conectando...</div>
+  if (!form.$ready) return <div className="p-8 text-center text-gray-500">Conectando...</div>
 
   if (form.submitted) {
     return (
@@ -245,14 +237,12 @@ import { Live } from '@/core/client'
 import { ${name} } from '@server/live/${name}'
 
 export function ${name}Demo() {
-  const chat = Live.use(${name}, {
-    initialState: ${name}.defaultState
-  })
+  const chat = Live.use(${name})
   const messagesEndRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => { messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }) }, [chat.messages])
 
-  if (!chat.$connected) return <div className="p-8 text-center text-gray-500">Conectando...</div>
+  if (!chat.$ready) return <div className="p-8 text-center text-gray-500">Conectando...</div>
 
   if (!chat.username) {
     return (
@@ -294,11 +284,9 @@ import { Live } from '@/core/client'
 import { ${name} } from '@server/live/${name}'
 
 export function ${name}Demo() {
-  const component = Live.use(${name}, {
-    initialState: ${name}.defaultState
-  })
+  const component = Live.use(${name})
 
-  if (!component.$connected) return <div className="p-8 text-center text-gray-500">Conectando...</div>
+  if (!component.$ready) return <div className="p-8 text-center text-gray-500">Conectando...</div>
 
   return (
     <div className="p-6 bg-white rounded-xl shadow-sm border">
@@ -307,9 +295,9 @@ export function ${name}Demo() {
         <p className="text-lg text-blue-600">{component.message}</p>
         <p className="text-gray-600">Count: <span className="font-bold text-2xl">{component.count}</span></p>
         <div className="flex gap-2">
-          <button onClick={() => component.updateMessage({ message: 'Hello!' })} className="px-4 py-2 bg-blue-500 text-white rounded-lg">Update</button>
+          <button onClick={() => component.updateMessage({ message: 'Olá!' })} className="px-4 py-2 bg-blue-500 text-white rounded-lg">Mudar</button>
           <button onClick={() => component.increment()} className="px-4 py-2 bg-green-500 text-white rounded-lg">+1</button>
-          <button onClick={() => component.reset()} className="px-4 py-2 bg-gray-500 text-white rounded-lg">Reset</button>
+          <button onClick={() => component.reset()} className="px-4 py-2 bg-gray-500 text-white rounded-lg">Zerar</button>
         </div>
       </div>
     </div>
@@ -321,29 +309,30 @@ export function ${name}Demo() {
 
 export const createLiveComponentCommand: CliCommand = {
   name: 'make:live',
-  description: 'Create a new Live Component',
+  description:
+    'Cria um Live Component: a classe do servidor e o componente React dela (React comum: generate component)',
   category: 'Live Components',
   aliases: ['make:component', 'create:live'],
-  usage: 'flux make:live <Name> [options]',
+  usage: 'flux make:live <Nome> [opções]',
   examples: [
     'flux make:live Counter --type=counter',
     'flux make:live ContactForm --type=form',
     'flux make:live Chat --type=chat',
-    'flux make:live MyComponent',
+    'flux make:live MeuComponente',
   ],
-  arguments: [{ name: 'Name', description: 'Component name in PascalCase', required: true, type: 'string' }],
+  arguments: [{ name: 'Nome', description: 'Nome do componente, em PascalCase', required: true, type: 'string' }],
   options: [
     {
       name: 'type',
       short: 't',
-      description: 'Template type',
+      description: 'Modelo',
       type: 'string',
       default: 'basic',
       choices: ['basic', 'counter', 'form', 'chat'],
     },
-    { name: 'no-client', description: 'Server only', type: 'boolean' },
-    { name: 'room', short: 'r', description: 'Default room', type: 'string' },
-    { name: 'force', short: 'f', description: 'Overwrite', type: 'boolean' },
+    { name: 'no-client', description: 'Só a parte do servidor', type: 'boolean' },
+    { name: 'room', short: 'r', description: 'Sala padrão', type: 'string' },
+    { name: 'force', short: 'f', description: 'Sobrescreve os arquivos', type: 'boolean' },
   ],
   handler: async (args, options, context) => {
     const [rawName] = args
@@ -353,7 +342,10 @@ export const createLiveComponentCommand: CliCommand = {
     const room = rawRoom as string | undefined
 
     if (!name || !/^[A-Z][a-zA-Z0-9]*$/.test(name)) {
-      throw new Error('Nome inválido. Use PascalCase (ex: MeuComponente)')
+      const suggested = templateEngine
+        .names((name ?? '').normalize('NFD').replace(/[^\w-]/g, ''))
+        .pascalName.replace(/^\d+/, '')
+      throw new Error(`Nome inválido. Use PascalCase, como ${suggested || 'MeuComponente'}`)
     }
 
     const serverPath = path.join(context.workingDir, 'app', 'server', 'live', `${name}.ts`)
@@ -386,6 +378,8 @@ export const createLiveComponentCommand: CliCommand = {
       context.logger.info(`   ✅ Client: app/client/src/live/${name}.tsx`)
     }
 
+    if (noClient) return
+
     context.logger.info('')
     context.logger.info('🚀 Uso:')
     context.logger.info(`   import { ${name}Demo } from './live/${name}'`)
@@ -396,6 +390,6 @@ export const createLiveComponentCommand: CliCommand = {
     context.logger.info(`   const x = Live.use(${name}, { ... })  // com override parcial`)
     context.logger.info(`   x.property    // estado`)
     context.logger.info(`   x.action()    // ação`)
-    context.logger.info(`   x.$connected  // status`)
+    context.logger.info(`   x.$ready      // montado: dá para chamar actions`)
   },
 }

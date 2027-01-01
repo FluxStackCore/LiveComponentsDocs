@@ -2,9 +2,11 @@ import { swagger } from '@elysiajs/swagger'
 import { Elysia } from 'elysia'
 import type { FluxStack, PluginContext } from '@core/plugins/types'
 import { getElysiaApp } from '@core/plugins/host-app'
-import { appConfig, serverConfig, pluginsConfig } from '@config'
+import { appConfig, csrfConfig, serverConfig, pluginsConfig } from '@config'
 import { swaggerIntro, swaggerSecuritySchemes, swaggerTags } from '@config/system/swagger.config'
-import { CLIENT_HOOKS_SCRIPT, completeDocument, type OpenApiDocument } from './document'
+import { pluginClientHooks } from '@core/server/plugin-client-hooks'
+import { completeDocument, type OpenApiDocument } from './document'
+import { screenFiles, screenHtml, screenStart } from './screen'
 
 type Plugin = FluxStack.Plugin
 
@@ -16,12 +18,12 @@ function parseServers(str: string): Array<{ url: string; description: string }> 
     .split(',')
     .map((s) => {
       const [url, desc] = s.split('|').map((p) => p.trim())
-      return { url: url || '', description: desc || 'Server' }
+      return { url: url || '', description: desc || 'Servidor' }
     })
     .filter((s) => s.url)
 }
 
-/** Página e JSON do Swagger, com o que falta neles (ver `document.ts`). */
+/** A tela do Swagger e o JSON que ela mostra, com o que falta nele (ver `document.ts`). */
 export function documentation(config: NonNullable<Parameters<typeof swagger>[0]>, intro?: string) {
   const source = swagger(config)
   const app = new Elysia({ name: 'fluxstack-documentation' })
@@ -31,28 +33,38 @@ export function documentation(config: NonNullable<Parameters<typeof swagger>[0]>
     getGlobalDefinitions: () => app['getGlobalDefinitions'](),
   })
 
-  for (const { path, handler } of source.routes) {
-    app.get(
-      path,
-      async (context) => {
-        const result: unknown = typeof handler === 'function' ? await handler(context) : handler
-        if (!(result instanceof Response)) return completeDocument(result as OpenApiDocument, intro)
-        const html = await result.clone().text()
-        return new Response(
-          html.replace('</head>', () => `${CLIENT_HOOKS_SCRIPT}</head>`),
-          { headers: result.headers },
-        )
-      },
-      { detail: { hide: true } },
-    )
-  }
+  const path = config.path ?? '/swagger'
+  const json = `${path}/json`
+  const hidden = { detail: { hide: true } }
+  const handler = source.routes.find((route) => route.path === json)?.handler
+  app.get(
+    json,
+    async (context) => {
+      const result: unknown = typeof handler === 'function' ? await handler(context) : handler
+      return completeDocument(result as OpenApiDocument, intro)
+    },
+    hidden,
+  )
+  const html = screenHtml(config.documentation?.info?.title ?? 'API', path)
+  app.get(path, () => new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8' } }), hidden)
+  app.get(
+    `${path}/start.js`,
+    () => {
+      const options = { ...config.swaggerOptions, url: json }
+      const code = screenStart(options, csrfConfig.cookieName, pluginClientHooks.getHook('onEdenInit'))
+      return new Response(code, { headers: { 'content-type': 'text/javascript; charset=utf-8' } })
+    },
+    hidden,
+  )
+  const files = screenFiles()
+  for (const name of files.names) app.get(`${path}/${name}`, ({ request }) => files.serve(request, `/${name}`), hidden)
   return app
 }
 
 export const swaggerPlugin: Plugin = {
   name: 'swagger',
   version: '1.0.0',
-  description: 'Swagger documentation plugin for FluxStack',
+  description: 'Documentação da API em /swagger',
   author: 'FluxStack Team',
   priority: 500,
   category: 'documentation',
@@ -61,12 +73,14 @@ export const swaggerPlugin: Plugin = {
 
   setup: async (context: PluginContext) => {
     if (!pluginsConfig.swaggerEnabled) {
-      context.logger.debug('Swagger plugin disabled')
+      context.logger.debug('Swagger desligado')
       return
     }
 
     if (pluginsConfig.swaggerAuthEnabled && !pluginsConfig.swaggerAuthPassword) {
-      throw new Error('SWAGGER_AUTH_ENABLED=true needs SWAGGER_AUTH_PASSWORD: without it the docs would be open')
+      throw new Error(
+        'SWAGGER_AUTH_ENABLED=true precisa de SWAGGER_AUTH_PASSWORD: sem ela a documentação ficaria aberta',
+      )
     }
 
     // Build servers list
@@ -79,12 +93,10 @@ export const swaggerPlugin: Plugin = {
     // Swagger configuration
     const config = {
       path: (pluginsConfig.swaggerPath as string) ?? '/swagger',
-      // Sem versão fixa, a página roda no navegador o que o CDN publicar amanhã.
-      scalarVersion: '1.89.0',
       documentation: {
         info: {
           title: (pluginsConfig.swaggerTitle as string) ?? (appConfig.name as string) ?? 'FluxStack API',
-          version: (pluginsConfig.swaggerVersion as string) ?? (appConfig.version as string) ?? '1.0.0',
+          version: pluginsConfig.swaggerVersion || appConfig.version,
           description: pluginsConfig.swaggerDescription || 'API do app',
         },
         servers,
@@ -110,31 +122,32 @@ export const swaggerPlugin: Plugin = {
         if (!authHeader?.startsWith('Basic ')) {
           set.status = 401
           set.headers['WWW-Authenticate'] = 'Basic realm="Swagger"'
-          return { error: 'Authentication required' }
+          return { error: 'Informe o usuário e a senha' }
         }
 
-        const [username, password] = Buffer.from(authHeader.substring(6), 'base64').toString('utf-8').split(':')
+        // Inteiro, sem separar no `:`, que pode estar na senha.
+        const login = Buffer.from(authHeader.substring(6), 'base64').toString('utf-8')
 
-        if (username !== pluginsConfig.swaggerAuthUsername || password !== pluginsConfig.swaggerAuthPassword) {
+        if (login !== `${pluginsConfig.swaggerAuthUsername}:${pluginsConfig.swaggerAuthPassword}`) {
           set.status = 401
           set.headers['WWW-Authenticate'] = 'Basic realm="Swagger"'
-          return { error: 'Invalid credentials' }
+          return { error: 'Usuário ou senha incorretos' }
         }
         return undefined
       })
 
-      context.logger.debug(`Swagger auth enabled (user: ${pluginsConfig.swaggerAuthUsername})`)
+      context.logger.debug(`Swagger com senha (usuário: ${pluginsConfig.swaggerAuthUsername})`)
     }
 
     getElysiaApp(context).use(documentation(config, swaggerIntro))
-    context.logger.debug(`Swagger enabled at ${pluginsConfig.swaggerPath}`)
+    context.logger.debug(`Swagger ligado em ${pluginsConfig.swaggerPath}`)
   },
 
   onServerStart: async (context: PluginContext) => {
     if (!pluginsConfig.swaggerEnabled) return
 
     const url = `http://${serverConfig.server.host}:${serverConfig.server.port}${pluginsConfig.swaggerPath}`
-    context.logger.debug(`Swagger available at: ${url}`)
+    context.logger.debug(`Swagger em ${url}`)
   },
 }
 

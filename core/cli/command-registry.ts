@@ -2,12 +2,16 @@ import type { CliCommand, CliContext, PluginConfigSchema } from '../plugins/type
 import { fluxStackConfig } from '@config'
 import { logger } from '@core/utils/logger'
 import { buildLogger } from '@core/utils/build-logger'
+import { wordDistance } from '@core/utils/word-distance'
 import { createTimer, formatBytes, isProduction, isDevelopment } from '../utils/helpers'
 import { createHash } from 'crypto'
 import { createPluginUtils } from '@fluxstack/plugin-kit'
 
 /** `passOptions`: o próprio comando lê as opções da linha de comando; as que não conhecemos não são erro. */
 export type CLICommand = CliCommand & { passOptions?: boolean }
+
+/** Nomes antigos, que ainda funcionam e avisam. Saem na versão seguinte. */
+const OLD_NAMES = new Set(['make:component'])
 
 const TRUE_WORDS = new Set(['true', '1', 'yes', 'on'])
 const FALSE_WORDS = new Set(['false', '0', 'no', 'off'])
@@ -17,25 +21,12 @@ function parseBoolean(text: string): boolean | undefined {
   return TRUE_WORDS.has(word) ? true : FALSE_WORDS.has(word) ? false : undefined
 }
 
-/** Quantas letras trocar, pôr ou tirar para ir de uma palavra à outra. */
-function distance(from: string, to: string): number {
-  let row = Array.from({ length: to.length + 1 }, (_, i) => i)
-  for (const [i, letter] of [...from].entries()) {
-    const next = [i + 1]
-    for (const [j, other] of [...to].entries()) {
-      next.push(Math.min((row[j] ?? 0) + (letter === other ? 0 : 1), (row[j + 1] ?? 0) + 1, (next[j] ?? 0) + 1))
-    }
-    row = next
-  }
-  return row.at(-1) ?? 0
-}
-
 function unknownOption(command: CLICommand, flag: string): string {
   const close = (command.options ?? [])
-    .map(({ name }) => ({ name, changes: distance(flag.replace(/^-+/, ''), name) }))
+    .map(({ name }) => ({ name, changes: wordDistance(flag.replace(/^-+/, ''), name) }))
     .sort((a, b) => a.changes - b.changes)[0]
-  const hint = close && close.changes <= 2 ? `Did you mean --${close.name}?` : `See 'flux help ${command.name}'`
-  return `Unknown option: ${flag}. ${hint}`
+  const hint = close && close.changes <= 2 ? `Você quis dizer --${close.name}?` : `Veja 'flux help ${command.name}'`
+  return `Opção desconhecida: ${flag}. ${hint}`
 }
 
 export class CliCommandRegistry {
@@ -138,9 +129,13 @@ export class CliCommandRegistry {
     const command = this.get(commandName)
 
     if (!command) {
-      buildLogger.error(`❌ Unknown command: ${commandName}`)
+      buildLogger.error(`❌ Comando desconhecido: ${commandName}`)
       this.showHelp()
       return 1
+    }
+
+    if (OLD_NAMES.has(commandName)) {
+      buildLogger.warn(`${commandName} vai sair na próxima versão: use ${command.name}`)
     }
 
     // Um comando que lê as próprias opções e não declara nenhuma tem a sua ajuda.
@@ -158,7 +153,7 @@ export class CliCommandRegistry {
       if (command.arguments) {
         for (const [i, arg] of command.arguments.entries()) {
           if (arg.required && !parsedArgs[i]) {
-            buildLogger.error(`❌ Missing required argument: ${arg.name}`)
+            buildLogger.error(`❌ Falta o argumento obrigatório: ${arg.name}`)
             this.showCommandHelp(command)
             return 1
           }
@@ -169,7 +164,7 @@ export class CliCommandRegistry {
       if (command.options) {
         for (const option of command.options) {
           if (option.required && !(option.name in parsedOptions)) {
-            buildLogger.error(`❌ Missing required option: --${option.name}`)
+            buildLogger.error(`❌ Falta a opção obrigatória: --${option.name}`)
             this.showCommandHelp(command)
             return 1
           }
@@ -180,7 +175,7 @@ export class CliCommandRegistry {
       await command.handler(parsedArgs, parsedOptions, this.context)
       return 0
     } catch (error) {
-      buildLogger.error('❌ Command failed:', error instanceof Error ? error.message : String(error))
+      buildLogger.error('❌ O comando falhou:', error instanceof Error ? error.message : String(error))
       return 1
     }
   }
@@ -210,22 +205,23 @@ export class CliCommandRegistry {
 
       if (option.type === 'boolean') {
         const value = parseBoolean(inline ?? 'true')
-        if (value === undefined) throw new Error(`--${option.name} is on or off: use --${option.name} or =false`)
+        if (value === undefined)
+          throw new Error(`--${option.name} é ligado ou desligado: use --${option.name} ou --${option.name}=false`)
         parsedOptions[option.name] = value
         continue
       }
       const followed = rest[0] !== undefined && !/^-(?!\d)/.test(rest[0])
       const text = inline ?? (followed ? rest.shift() : undefined)
-      if (text === undefined) throw new Error(`--${option.name} needs a value`)
+      if (text === undefined) throw new Error(`--${option.name} precisa de um valor`)
       if (option.type === 'array') {
         parsedOptions[option.name] = [...((parsedOptions[option.name] as unknown[] | undefined) ?? []), text]
       } else {
         const value = this.convertType(text, option.type)
         if (Number.isNaN(value) || (option.type === 'number' && text.trim() === '')) {
-          throw new Error(`--${option.name} needs a number, not '${text}'`)
+          throw new Error(`--${option.name} precisa de um número, e não '${text}'`)
         }
         if (option.choices && !option.choices.includes(text)) {
-          throw new Error(`--${option.name} is one of: ${option.choices.join(', ')}`)
+          throw new Error(`--${option.name} aceita: ${option.choices.join(', ')}`)
         }
         parsedOptions[option.name] = value
       }
@@ -264,13 +260,13 @@ export class CliCommandRegistry {
 
   showHelp(): void {
     buildLogger.info(`
-⚡ FluxStack Framework CLI
+⚡ FluxStack: linha de comando
 
-Usage:
-  flux <command> [options] [arguments]
-  fluxstack <command> [options] [arguments]
+Uso:
+  flux <comando> [opções] [argumentos]
+  fluxstack <comando> [opções] [argumentos]
 
-Built-in Commands:`)
+Comandos:`)
 
     const categories = this.getAllByCategory()
 
@@ -283,20 +279,20 @@ Built-in Commands:`)
     }
 
     buildLogger.info(`
-Examples:
-  flux dev                    # Start development server
-  flux build                  # Build for production
-  flux create my-app          # Create new project
-  flux help <command>         # Show help for specific command
+Exemplos:
+  flux dev                    # Liga o servidor de desenvolvimento
+  flux build                  # Monta o build de produção
+  flux create meu-app         # Cria um projeto
+  flux help <comando>         # Mostra a ajuda de um comando
 
-Use "flux help <command>" for more information about a specific command.`)
+Use "flux help <comando>" para saber mais sobre um comando.`)
   }
 
   showCommandHelp(command: CLICommand): void {
     buildLogger.info(`\n${command.description}`)
 
     if (command.usage) {
-      buildLogger.info(`\nUsage:\n  ${command.usage}`)
+      buildLogger.info(`\nUso:\n  ${command.usage}`)
     } else {
       let usage = `flux ${command.name}`
 
@@ -311,40 +307,40 @@ Use "flux help <command>" for more information about a specific command.`)
       }
 
       if (command.options?.length) {
-        usage += ` [options]`
+        usage += ` [opções]`
       }
 
-      buildLogger.info(`\nUsage:\n  ${usage}`)
+      buildLogger.info(`\nUso:\n  ${usage}`)
     }
 
     if (command.arguments?.length) {
-      buildLogger.info(`\nArguments:`)
+      buildLogger.info(`\nArgumentos:`)
       for (const arg of command.arguments) {
-        const required = arg.required ? ' (required)' : ''
-        const defaultValue = arg.default !== undefined ? ` (default: ${arg.default})` : ''
+        const required = arg.required ? ' (obrigatório)' : ''
+        const defaultValue = arg.default !== undefined ? ` (padrão: ${arg.default})` : ''
         buildLogger.info(`  ${arg.name.padEnd(15)} ${arg.description}${required}${defaultValue}`)
       }
     }
 
     if (command.options?.length) {
-      buildLogger.info(`\nOptions:`)
+      buildLogger.info(`\nOpções:`)
       for (const option of command.options) {
         const short = option.short ? `-${option.short}, ` : '    '
-        const required = option.required ? ' (required)' : ''
-        const defaultValue = option.default !== undefined ? ` (default: ${option.default})` : ''
+        const required = option.required ? ' (obrigatório)' : ''
+        const defaultValue = option.default !== undefined ? ` (padrão: ${option.default})` : ''
         buildLogger.info(`  ${short}--${option.name.padEnd(15)} ${option.description}${required}${defaultValue}`)
       }
     }
 
     if (command.examples?.length) {
-      buildLogger.info(`\nExamples:`)
+      buildLogger.info(`\nExemplos:`)
       for (const example of command.examples) {
         buildLogger.info(`  ${example}`)
       }
     }
 
     if (command.aliases?.length) {
-      buildLogger.info(`\nAliases: ${command.aliases.join(', ')}`)
+      buildLogger.info(`\nOutros nomes: ${command.aliases.join(', ')}`)
     }
   }
 }

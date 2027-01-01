@@ -22,11 +22,15 @@ export function mayBePage(path: string): boolean {
 export const encodeSegment = (value: string) =>
   encodeURIComponent(value).replace(/%(3A|40|24|2C|2B|3D|26|3B)/g, decodeURIComponent)
 
+/** Endereço sem nada a codificar nem a decodificar. É o caso comum, e cada link de cada página passa por aqui. */
+const PLAIN = /^[\w\-.~!*'():@$,+=&;/]*$/
+
 /**
  * A mesma escrita para todas as formas de um endereço: `/preços` e `/pre%c3%a7os` → `/pre%C3%A7os`.
  * `%2F` continua `%2F`: não vira separador. null se a codificação estiver quebrada.
  */
 export function canonicalPath(path: string): string | null {
+  if (PLAIN.test(path)) return path
   try {
     return path
       .split('/')
@@ -35,6 +39,14 @@ export function canonicalPath(path: string): string | null {
   } catch {
     return null
   }
+}
+
+/**
+ * O caminho de uma página, numa escrita só e sem a barra do fim. null se nenhuma página o atende: codificação
+ * quebrada ou disfarçada (`/%61dmin`). O roteador e o `proxy` (core/server/proxy.ts) usam esta mesma função.
+ */
+export function pagePath(path: string): string | null {
+  return undisguisedPath(path) === null ? (canonicalPath(path)?.replace(/([^/])\/$/, '$1') ?? null) : null
 }
 
 /** Letras, números e `-._~` escritos como código: `/%61dmin`. Nenhum navegador escreve assim. */

@@ -11,6 +11,7 @@
  */
 import { createHash } from 'crypto'
 import type { CacheDriver } from '@core/types/cache'
+import type { PagePart } from './scope'
 import { canonicalPath } from '@core/utils/page-route'
 
 export type { CacheDriver } from '@core/types/cache'
@@ -33,7 +34,15 @@ export interface CachedPage {
   dataTtl?: number | undefined
   /** Gerada no build, ou com partes que só o JavaScript mostra: serve na hora e é remontada em segundo plano. */
   provisional?: boolean | undefined
+  /** Quando o prazo vence (ms). Daí até o driver apagar (RSC_CACHE_SWR), sai na hora e é remontada em segundo plano. */
+  staleAt?: number | undefined
+  /** O que falta nela: as partes que o servidor monta para cada pessoa (framework/personal.tsx). */
+  parts?: PagePart[] | undefined
 }
+
+/** O prazo da cópia já venceu? */
+export const isStale = (page: Pick<CachedPage, 'staleAt'>): boolean =>
+  page.staleAt !== undefined && Date.now() >= page.staleAt
 
 /** Namespace das chaves, para não colidir com outros usuários do cache. */
 export const PAGE_CACHE_PREFIX = 'rsc:page:'
@@ -98,9 +107,16 @@ export function hasSessionCookie(cookieHeader: string | null | undefined, sessio
  * A request pode ler/gravar o cache COMPARTILHADO de página? Só se for pública:
  * cache ligado, sem query, sem `Authorization`, sem cookie de sessão e sem
  * `Cache-Control: no-store`.
+ *
+ * `shared`: a página declara `export const cache = {...}`, ou seja, já disse como se renova. O render
+ * dela não enxerga quem pediu nem a busca do endereço, então a cópia serve também a quem está logado.
  */
-export function isRequestCacheable(request: Request, opts: { cacheEnabled: boolean; sessionCookie: string }): boolean {
+export function isRequestCacheable(
+  request: Request,
+  opts: { cacheEnabled: boolean; sessionCookie: string; shared?: boolean | undefined },
+): boolean {
   if (!opts.cacheEnabled) return false
+  if (opts.shared) return !(request.headers.get('cache-control') ?? '').includes('no-store')
   if (new URL(request.url).search !== '') return false
   if (request.headers.has('authorization')) return false
   if (hasSessionCookie(request.headers.get('cookie'), opts.sessionCookie)) return false

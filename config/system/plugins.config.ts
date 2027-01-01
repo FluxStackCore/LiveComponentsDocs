@@ -3,44 +3,22 @@
  * Declarative plugin management configuration
  */
 
-import { defineConfig, config } from '../../core/config/define'
-import { FLUXSTACK_VERSION } from '@core/utils/version'
-
-const defaultPluginConfigs = {
-  swagger: {
-    title: 'FluxStack API',
-    version: FLUXSTACK_VERSION,
-    description: 'API documentation for FluxStack application',
-    path: '/swagger',
-  },
-  staticFiles: {
-    publicDir: 'public',
-    uploadsDir: 'uploads',
-  },
-}
+import { defineConfig, config, integerBetween } from '../../core/config/define'
+import { TEST_UPLOADS_DIR } from '../../core/utils/test-uploads'
 
 export const pluginsConfig = defineConfig({
-  enabled: config.array('FLUXSTACK_PLUGINS_ENABLED', ['logger', 'swagger', 'vite', 'cors', 'static-files']),
-
-  disabled: config.array('FLUXSTACK_PLUGINS_DISABLED', []),
-
   allowedPlugins: config.array('PLUGINS_ALLOWED', []),
 
   // Enforça a whitelist de plugins npm no registro (.use()).
   // Secure-by-default: um plugin npm (escopo @.../ ou fluxstack-plugin-*) precisa
   // estar em PLUGINS_ALLOWED. false = confia em todo plugin .use()-d (monorepo interno).
   enforceNpmWhitelist: config.boolean('PLUGINS_ENFORCE_NPM_WHITELIST', true),
-  config: {
-    type: 'object' as const,
-    default: defaultPluginConfigs,
-  },
-
-  loggerEnabled: config.boolean('LOGGER_PLUGIN_ENABLED', true),
 
   // Em produção a lista das rotas só fica pública se for pedido.
   swaggerEnabled: config.boolean('SWAGGER_ENABLED', process.env.NODE_ENV !== 'production'),
   swaggerTitle: config.string('SWAGGER_TITLE', 'FluxStack API'),
-  swaggerVersion: config.string('SWAGGER_VERSION', FLUXSTACK_VERSION),
+  /** Sem valor: a do app (APP_VERSION). */
+  swaggerVersion: config.string('SWAGGER_VERSION', ''),
   swaggerDescription: config.string('SWAGGER_DESCRIPTION', ''),
   swaggerPath: config.string('SWAGGER_PATH', '/swagger'),
 
@@ -60,7 +38,8 @@ export const pluginsConfig = defineConfig({
 
   staticFilesEnabled: config.boolean('STATIC_FILES_ENABLED', true),
   staticPublicDir: config.string('STATIC_PUBLIC_DIR', 'public'),
-  staticUploadsDir: config.string('STATIC_UPLOADS_DIR', 'uploads'),
+  /** Nos testes, uma pasta temporária: eles não deixam arquivo em `uploads/`. */
+  staticUploadsDir: config.string('STATIC_UPLOADS_DIR', process.env.NODE_ENV === 'test' ? TEST_UPLOADS_DIR : 'uploads'),
   staticCacheMaxAge: config.number('STATIC_CACHE_MAX_AGE', 31536000),
   staticEnableUploads: config.boolean('STATIC_ENABLE_UPLOADS', true),
   staticEnablePublic: config.boolean('STATIC_ENABLE_PUBLIC', true),
@@ -87,6 +66,12 @@ export const pluginsConfig = defineConfig({
   // POST /send e POST /close. O modo 'auto' do cliente chega nele sozinho.
   liveHttpEnabled: config.boolean('LIVE_HTTP_ENABLED', true),
 
+  // Limites do envio de arquivos pelos Live Components, em MB. O `static upload` de cada componente pode pedir menos.
+  // 0 numa cota não aceita nada dela. O arquivo não passa de 1024 porque fica na memória enquanto chega.
+  liveUploadMaxFileMb: integerBetween('LIVE_UPLOAD_MAX_FILE_MB', 50, 1, 1024),
+  liveUploadUserMbPerDay: integerBetween('LIVE_UPLOAD_USER_MB_PER_DAY', 500, 0), // quem entrou
+  liveUploadIpMbPerDay: integerBetween('LIVE_UPLOAD_IP_MB_PER_DAY', 500, 0), // quem não entrou, por IP
+
   // Quem pode usar as rotas HTTP de sala e de estatísticas (/api/rooms/*, /api/live/stats...):
   // pedidos com `Authorization: Bearer <LIVE_API_TOKEN>`. Sem token definido, elas funcionam
   // em desenvolvimento e respondem 403 em produção.
@@ -106,7 +91,7 @@ export const pluginsConfig = defineConfig({
   /** `/sitemap.xml` e `/robots.txt` automáticos. Um arquivo em app/client/public ou uma rota sua tem preferência. */
   rscSitemap: config.boolean('RSC_SITEMAP', true),
   rscCacheTtl: config.number('RSC_CACHE_TTL', 60), // segundos (server + s-maxage CDN)
-  rscCacheSwr: config.number('RSC_CACHE_SWR', 60), // stale-while-revalidate (CDN)
+  rscCacheSwr: config.number('RSC_CACHE_SWR', 60), // página vencida ainda sai enquanto é remontada (servidor e CDN)
   rscCacheMaxEntryBytes: config.number('RSC_CACHE_MAX_ENTRY_BYTES', 1000000),
   rscCacheBrowserMaxAge: config.number('RSC_CACHE_BROWSER_MAX_AGE', 0), // 0 = browser revalida via ETag
 

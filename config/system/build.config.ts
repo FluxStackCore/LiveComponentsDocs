@@ -12,13 +12,8 @@ const isDevelopment = process.env.NODE_ENV !== 'production'
  * Build optimization schema
  */
 const optimizationSchema = {
-  minify: config.boolean('BUILD_MINIFY', isProduction),
-  treeshake: config.boolean('BUILD_TREESHAKE', true),
   compress: config.boolean('BUILD_COMPRESS', isProduction),
-  splitChunks: config.boolean('BUILD_SPLIT_CHUNKS', true),
   bundleAnalyzer: config.boolean('BUILD_BUNDLE_ANALYZER', false),
-  removeUnusedCSS: config.boolean('BUILD_REMOVE_UNUSED_CSS', false),
-  optimizeImages: config.boolean('BUILD_OPTIMIZE_IMAGES', false),
 } as const
 
 /**
@@ -34,6 +29,8 @@ const buildSchema = {
   optimize: config.boolean('BUILD_OPTIMIZE', true),
   /** `bun run build` falha com erro de tipo. */
   typeCheck: config.boolean('BUILD_TYPE_CHECK', true),
+  /** Link para página que não existe é erro de tipo. Ligado nos projetos criados a partir da 1.26. */
+  typedLinks: config.boolean('TYPED_LINKS', false),
   /** `dev` e `build` avisam, uma vez por dia, de falha de segurança conhecida nas dependências. */
   securityCheck: config.boolean('SECURITY_CHECK', true),
 } as const

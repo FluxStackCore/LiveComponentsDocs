@@ -2,31 +2,46 @@ import { Elysia, ElysiaCustomStatusResponse, StatusMap, type AnyElysia } from 'e
 import type { FluxStackConfig, FluxStackContext } from '@core/types'
 import type { FluxStack, PluginContext, PluginUtils, PluginConfigSchema, PluginHook } from '@core/plugins/types'
 import { PluginRegistry, PluginManager } from '@fluxstack/plugin-kit'
-import { csrfConfig, fluxStackConfig } from '@config'
+import { csrfConfig, fluxStackConfig, pluginsConfig, securityConfig } from '@config'
 import { getEnvironmentInfo } from '@core/config'
+import { removedVariableNotices } from '@core/config/removed-variables'
 import { logger, type Logger, flushRequestLog } from '@core/utils/logger'
 import { displayStartupBanner, type StartupInfo } from '@core/utils/logger/startup-banner'
 import { liveServer } from '@core/server/live'
 import { FluxStackError } from '@core/utils/errors'
 import { createTimer, formatBytes, isProduction, isDevelopment } from '@core/utils/helpers'
 import { createHash } from 'crypto'
+import { existsSync } from 'fs'
 import { createPluginUtils } from '@fluxstack/plugin-kit'
 import { pluginClientHooks } from '@core/server/plugin-client-hooks'
 import { buildCorsHeaders, isPreflight } from '@core/framework/cors'
 import { resolveClientIP, trustedProxyHops } from '@core/utils/client-ip'
 import { csrfCookieOptions } from '@core/utils/csrf-cookie'
+import { deploySecretWarnings } from '@core/utils/deploy-secrets'
 import { describeError } from '@core/utils/describe-error'
+import { devTools } from '@core/utils/dev-tools'
+import { isHttps } from '@core/utils/is-https'
+import { isLocalVisitor } from '@core/utils/local-visitor'
 import { assertPortFree } from './port'
 import { handleProcessLifecycle } from './process-lifecycle'
 import { compressApiResponse } from '../server/http/api-compression'
-import { validationResponse } from './validation-error'
+import { keepCookiePrivate } from '../server/http/cookie-cache'
+import { applyPolicy, pagePolicy } from '../server/http/csp'
+import { applyRule } from '../server/http/rule-headers'
+import { cutOnFailure, watchStream } from '../server/http/stream-guard'
+import {
+  elysiaErrorResponse,
+  fileTypeResponse,
+  hasOwnResponse,
+  responseSchemaError,
+  validationResponse,
+} from './validation-error'
 import { isPageRoute } from '@core/utils/page-route'
 import { currentScope } from '@core/utils/request-scope'
 import { serverLog } from '@core/utils/server-log'
 import { afterTasks } from '@core/server/after'
 import { jobs } from '@core/server/jobs'
 import { errorsSent, observeRequest, reportError } from '@core/server/monitoring'
-import { assertProductionSecretsFromEnv } from '@core/utils/production-secrets'
 import type { Plugin } from '@core/plugins'
 
 /** Plugin que implementa um hook, pronto para chamar. */
@@ -81,6 +96,11 @@ function isUnforgeable(path: string, request: Request): boolean {
   return /^\/api\/live\/(sse\/send|http\/(send|close))$/.test(path) && request.headers.has('x-live-session')
 }
 
+/** No terminal do dev, ao lado do pedido recusado. */
+const EXPLAINED: Record<string, string> = {
+  csrf: 'faltou o token CSRF. No site, use `fetch` ou o `api` de lib/eden-api; fora dele, mande Authorization: Bearer',
+}
+
 /** Status que a rota devolveu: numa `Response`, em `status(422, …)` ou em `set.status` (número ou nome). */
 function responseStatus(response: unknown, status: number | string | undefined): number {
   if (response instanceof Response) return response.status
@@ -94,6 +114,8 @@ export class FluxStackFramework {
   private pluginRegistry: PluginRegistry
   private pluginManager: PluginManager
   private pluginContext: PluginContext
+  /** O plugin cujo `setup` está rodando: o contexto é um só para todos, e os plugins guardam coisas nele. */
+  private settingUp: string | undefined
   private isStarted: boolean = false
   /** GETs que o próprio servidor faz para responder um HEAD: não vão para o log de pedidos. */
   private headProbes = new WeakSet<Request>()
@@ -207,7 +229,7 @@ export class FluxStackFramework {
       app: this.app,
       utils: pluginUtils,
       clientHooks: {
-        register: (hookName: string, jsCode: string) => pluginClientHooks.register(hookName, jsCode),
+        register: (hookName: string, jsCode: string) => pluginClientHooks.register(hookName, jsCode, this.settingUp),
       },
     }
 
@@ -226,6 +248,7 @@ export class FluxStackFramework {
       app: this.app,
     })
 
+    serverLog.info = (message) => logger.info(message)
     serverLog.warn = (message) => logger.warn(message)
     serverLog.error = (message) => logger.error(message)
 
@@ -238,7 +261,7 @@ export class FluxStackFramework {
     if (this.cfg.server.compression && this.cfg.app.env === 'production') this.app.mapResponse(compressApiResponse)
     this.setupErrorHandling()
 
-    logger.debug('FluxStack framework initialized', {
+    logger.debug('FluxStack iniciado', {
       environment: envInfo.name,
       port: fullConfig.server.port,
     })
@@ -272,7 +295,7 @@ export class FluxStackFramework {
           try {
             await plugin.onConfigLoad(configLoadContext)
           } catch (error) {
-            logger.error(`Plugin '${pluginName}' onConfigLoad hook failed`, {
+            logger.error(`O gancho onConfigLoad do plugin '${pluginName}' falhou`, {
               error: error instanceof Error ? error.message : String(error),
             })
           }
@@ -280,18 +303,19 @@ export class FluxStackFramework {
       }
 
       const stats = this.pluginManager.getRegistry().getStats()
-      logger.debug('Automatic plugins loaded successfully', {
+      logger.debug('Plugins automáticos carregados', {
         pluginCount: stats.totalPlugins,
         enabledPlugins: stats.enabledPlugins,
         disabledPlugins: stats.disabledPlugins,
       })
     } catch (error) {
-      logger.error('Failed to initialize automatic plugins', { error })
+      logger.error('Os plugins automáticos não iniciaram', { error })
     }
   }
 
   /** Por fora de tudo: id, tempo e `after()` valem também para páginas, recusas e erros. */
   private setupRequestScope() {
+    const policy = this.context.isProduction ? pagePolicy() : null
     this.app.wrap(((handle: (request: Request) => unknown, request: Request) =>
       // O GET que responde um HEAD já está dentro do pedido.
       this.headProbes.has(request)
@@ -299,7 +323,19 @@ export class FluxStackFramework {
         : (received: Request) =>
             observeRequest(
               received,
-              () => handle(received),
+              () => {
+                devTools.current?.began(received, this.showsDetails(received))
+                const answer = handle(received)
+                const scope = currentScope()
+                // Depois de tudo: o Elysia já juntou à resposta o que o caminho pôs em `set.headers`.
+                const finish = (response: unknown) => {
+                  if (!(response instanceof Response)) return response
+                  const ruled = scope?.rule ? applyRule(response, scope.rule) : response
+                  const page = policy ? applyPolicy(ruled, policy) : ruled
+                  return keepCookiePrivate(scope ? cutOnFailure(page, scope) : page)
+                }
+                return answer instanceof Promise ? answer.then(finish) : finish(answer)
+              },
               (response) => this.logMissed(received, response),
             )) as unknown as Parameters<Elysia['wrap']>[0])
 
@@ -308,6 +344,17 @@ export class FluxStackFramework {
       const scope = currentScope()
       if (scope && route !== '*') scope.route ??= route
     })
+  }
+
+  /** Mensagem de erro inteira na resposta: só em desenvolvimento, e para quem está nesta máquina. */
+  private showsDetails(request: Request): boolean {
+    if (!this.context.isDevelopment) return false
+    const { headers } = request
+    return isLocalVisitor(
+      this.app.server?.requestIP(request)?.address,
+      headers.get('host'),
+      headers.get('x-forwarded-for'),
+    )
   }
 
   private setupCors() {
@@ -343,10 +390,16 @@ export class FluxStackFramework {
     // Headers de segurança básicos. Em onRequest (não onBeforeHandle) para valer
     // também nas respostas devolvidas cedo por plugins (onBeforeRoute: RSC, Vite
     // proxy, static) — o Elysia mescla `set.headers` nessas respostas.
-    // CSP fica a cargo do app (depende de scripts/estilos inline do Vite em dev).
-    this.app.onRequest(({ set }) => {
+    // A Content-Security-Policy depende do que a resposta é, e entra no fim (setupRequestScope).
+    const { hstsMaxAge, coop, frameOptions } = securityConfig
+    const { isProduction } = this.context
+    this.app.onRequest(({ request, set }) => {
       set.headers['X-Content-Type-Options'] = 'nosniff'
-      set.headers['X-Frame-Options'] = 'DENY'
+      if (frameOptions !== 'off') set.headers['X-Frame-Options'] = frameOptions
+      if (isProduction && coop !== 'off') set.headers['Cross-Origin-Opener-Policy'] = coop
+      if (isProduction && hstsMaxAge > 0 && isHttps(request)) {
+        set.headers['Strict-Transport-Security'] = `max-age=${hstsMaxAge}`
+      }
       set.headers['X-XSS-Protection'] = '0' // Deprecated, CSP is better
       set.headers['Referrer-Policy'] = 'strict-origin-when-cross-origin'
       const id = currentScope()?.id
@@ -495,6 +548,14 @@ export class FluxStackFramework {
           errors: [] as Array<{ field: string; message: string; code: string }>,
           isValid: true,
         })
+        // O navegador manda sempre `X-CSRF-Token`; o plugin procura o nome de CSRF_HEADER_NAME.
+        const csrfHeader = csrfConfig.headerName.toLowerCase()
+        if (csrfHeader !== 'x-csrf-token') {
+          defineLazy(validationContext, 'headers', () => {
+            const { headers } = requestContext
+            return { ...(headers['x-csrf-token'] && { [csrfHeader]: headers['x-csrf-token'] }), ...headers }
+          })
+        }
         // Uma conferência que quebrou não conferiu nada: recusa.
         if (!(await this.runHooks(validationHooks, 'onRequestValidation', validationContext))) {
           this.logEarlyResponse(request, requestContext.path, 500)
@@ -508,11 +569,13 @@ export class FluxStackFramework {
             ? validationContext.errors.filter(({ field }) => field !== 'csrf')
             : validationContext.errors
         if (!validationContext.isValid && errors.length > 0) {
+          devTools.current?.note(errors.map(({ field, message }) => EXPLAINED[field] ?? message).join('; '))
           this.logEarlyResponse(request, requestContext.path, 400)
-          return new Response(JSON.stringify({ success: false, errors }), {
-            status: 400,
-            headers: { 'Content-Type': 'application/json' },
-          })
+          const [first] = errors
+          return Response.json(
+            { success: false, error: first?.code || 'INVALID_REQUEST', message: first?.message, errors },
+            { status: 400 },
+          )
         }
       }
 
@@ -535,6 +598,11 @@ export class FluxStackFramework {
       if (scope) {
         scope.route ??= route // um HEAD já traz a do GET
         scope.logged = true
+        watchStream(response, scope, (error) => {
+          // Quem pediu já foi embora: o erro é só a consequência.
+          if (request.signal.aborted) return
+          reportError(error, { source: 'route', name: scope.route, requestId: scope.id })
+        })
       }
 
       // O cookie da rota do plugin CSRF sai com os mesmos atributos do cookie das páginas.
@@ -632,6 +700,12 @@ export class FluxStackFramework {
 
   private setupErrorHandling() {
     this.app.onError(async ({ error, request, code, set, route }) => {
+      // Uma `Response` pronta: sem rota que atenda, o Elysia troca um objeto por nada se houver um gancho `mapResponse`,
+      // como o da compactação.
+      const answerError = (status: number, body: object) => {
+        set.status = status
+        return Response.json(body, { status })
+      }
       const scope = currentScope()
       if (scope && code !== 'NOT_FOUND') scope.route ??= route
       const url = this.parseRequestURL(request)
@@ -651,43 +725,74 @@ export class FluxStackFramework {
         return handledResponse
       }
 
-      if (code === 'VALIDATION') {
+      // O `code` é o do erro, e um erro do app ou de uma biblioteca pode ter o mesmo texto (`NOT_FOUND`). Os do Elysia têm `status`.
+      const fromElysia =
+        error instanceof Error &&
+        !(error instanceof FluxStackError) &&
+        typeof (error as { status?: unknown }).status === 'number'
+
+      // O que a rota devolveu fora do próprio schema é falha dela, não de quem pediu.
+      const failure =
+        fromElysia && code === 'VALIDATION' && error.type === 'response' ? responseSchemaError(error) : error
+
+      if (fromElysia && code === 'VALIDATION' && failure === error) {
+        const answer = validationResponse(error)
+        const { on, property = '', summary = '' } = answer
+        devTools.current?.note(`${on} ${property}: ${summary}`)
         this.logEarlyResponse(request, url.pathname, error.status)
-        set.status = error.status
-        return validationResponse(error)
+        return answerError(error.status, answer)
       }
 
-      // Not found and parse: Elysia sets proper status codes and messages natively
-      if (code === 'PARSE' || code === 'NOT_FOUND') {
+      // O conteúdo do arquivo não é do tipo que o nome dele diz.
+      if (fromElysia && code === 'INVALID_FILE_TYPE') {
         this.logEarlyResponse(request, url.pathname, error.status)
+        return answerError(error.status, fileTypeResponse(error))
+      }
+
+      // Sem isto o Elysia responde em texto puro.
+      if (fromElysia && (code === 'PARSE' || code === 'NOT_FOUND')) {
+        this.logEarlyResponse(request, url.pathname, error.status)
+        return answerError(error.status, elysiaErrorResponse(code, error, request))
+      }
+
+      // `throw status(403, ...)`: quem monta a resposta é o Elysia.
+      if (error instanceof ElysiaCustomStatusResponse) {
+        this.logEarlyResponse(request, url.pathname, responseStatus(error, undefined))
         return
       }
 
       // For FluxStackErrors, use their status code and message
       if (error instanceof FluxStackError) {
         if (error.statusCode >= 500) reportError(error, { source: 'route' })
-        set.status = error.statusCode
         this.logEarlyResponse(request, url.pathname, error.statusCode)
-        return {
+        return answerError(error.statusCode, {
+          success: false,
           error: error.code,
           message: error.userMessage || error.message,
-          ...(this.context.isDevelopment && { stack: error.stack }),
-        }
+          ...(this.showsDetails(request) && { stack: error.stack }),
+        })
       }
 
-      reportError(error, { source: 'route' })
+      // Erro do app que sabe a própria resposta.
+      if (hasOwnResponse(failure)) {
+        const response = failure.toResponse()
+        this.logEarlyResponse(request, url.pathname, response.status)
+        return response
+      }
 
-      set.status = 500
+      reportError(failure, { source: 'route' })
+
       this.logEarlyResponse(request, url.pathname, 500)
-      return {
+      return answerError(500, {
+        success: false,
         error: 'INTERNAL_SERVER_ERROR',
-        message: this.context.isDevelopment
-          ? error instanceof Error
-            ? error.message
-            : String(error)
-          : 'An unexpected error occurred',
+        message: this.showsDetails(request)
+          ? failure instanceof Error
+            ? failure.message
+            : String(failure)
+          : 'Aconteceu um erro inesperado',
         requestId: scope?.id,
-      }
+      })
     })
   }
 
@@ -699,7 +804,7 @@ export class FluxStackFramework {
         await fn(context)
       } catch (error) {
         const err = error instanceof Error ? error : new Error(String(error))
-        logger.error(`Plugin '${name}' ${hookName} hook failed`, { error: err.message })
+        logger.error(`O gancho ${hookName} do plugin '${name}' falhou`, { error: err.message })
         await this.executePluginErrorHook(name, plugin.version, err)
         ok = false
       }
@@ -730,7 +835,7 @@ export class FluxStackFramework {
             error,
           })
         } catch (hookError) {
-          logger.error(`Plugin '${otherPluginName}' onPluginError hook failed`, {
+          logger.error(`O gancho onPluginError do plugin '${otherPluginName}' falhou`, {
             error: hookError instanceof Error ? hookError.message : String(hookError),
           })
         }
@@ -747,7 +852,7 @@ export class FluxStackFramework {
         await fn(requestContext)
         if (requestContext.handled && requestContext.response) return requestContext.response
       } catch (error) {
-        logger.error(`Plugin '${name}' onBeforeRoute hook failed`, { error: (error as Error).message })
+        logger.error(`O gancho onBeforeRoute do plugin '${name}' falhou`, { error: (error as Error).message })
       }
     }
     return null
@@ -773,7 +878,7 @@ export class FluxStackFramework {
           return null
         }
       } catch (error) {
-        logger.error(`Plugin '${pluginName}' onError hook failed`, {
+        logger.error(`O gancho onError do plugin '${pluginName}' falhou`, {
           error: (error as Error).message,
         })
       }
@@ -809,7 +914,7 @@ export class FluxStackFramework {
       })
     } catch (viteError) {
       // If Vite fails, return error response
-      return new Response(`Vite server not ready on port ${vitePort}. Error: ${viteError}`, {
+      return new Response(`O Vite ainda não responde na porta ${vitePort}. Erro: ${viteError}`, {
         status: 503,
         headers: { 'Content-Type': 'text/plain' },
       })
@@ -821,13 +926,13 @@ export class FluxStackFramework {
       this.pluginRegistry.registerSync(plugin as FluxStack.Plugin)
       this.invalidateHookCache()
 
-      logger.debug(`Plugin '${plugin.name}' registered`, {
+      logger.debug(`Plugin '${plugin.name}' registrado`, {
         version: (plugin as FluxStack.Plugin).version,
         dependencies: (plugin as FluxStack.Plugin).dependencies,
       })
       return this
     } catch (error) {
-      logger.error(`Failed to register plugin '${plugin.name}'`, { error: (error as Error).message })
+      logger.error(`Não foi possível registrar o plugin '${plugin.name}'`, { error: (error as Error).message })
       throw error
     }
   }
@@ -839,7 +944,7 @@ export class FluxStackFramework {
 
   async start(): Promise<void> {
     if (this.isStarted) {
-      logger.warn('Framework is already started')
+      logger.warn('O servidor já foi iniciado')
       return
     }
 
@@ -855,7 +960,7 @@ export class FluxStackFramework {
         if (plugin.dependencies) {
           for (const depName of plugin.dependencies) {
             if (!plugins.has(depName)) {
-              throw new Error(`Plugin '${pluginName}' depends on '${depName}' which is not registered`)
+              throw new Error(`O plugin '${pluginName}' depende de '${depName}', que não foi registrado`)
             }
           }
         }
@@ -870,9 +975,11 @@ export class FluxStackFramework {
 
         // Call setup hook if it exists and hasn't been called
         if (plugin.setup) {
+          this.settingUp = pluginName
           await plugin.setup(this.pluginContext)
         }
       }
+      this.settingUp = undefined
 
       // Call onBeforeServerStart hooks
       for (const pluginName of loadOrder) {
@@ -890,7 +997,7 @@ export class FluxStackFramework {
         const pluginWithRoutes = plugin as FluxStack.Plugin & { plugin?: Elysia }
         if (pluginWithRoutes.plugin) {
           this.app.use(pluginWithRoutes.plugin)
-          logger.debug(`Plugin '${pluginName}' routes mounted`)
+          logger.debug(`Rotas do plugin '${pluginName}' montadas`)
         }
       }
 
@@ -914,11 +1021,11 @@ export class FluxStackFramework {
 
       this.isStarted = true
       this.invalidateHookCache() // plugins carregados no start entram no cache de hooks
-      logger.debug('All plugins loaded successfully', {
+      logger.debug('Todos os plugins carregados', {
         pluginCount: loadOrder.length,
       })
     } catch (error) {
-      logger.error('Failed to start framework', { error: (error as Error).message })
+      logger.error('O servidor não iniciou', { error: (error as Error).message })
       throw error
     }
   }
@@ -940,7 +1047,7 @@ export class FluxStackFramework {
     this.isStarted = false
     // Logs de requisição são gravados em lote: esvazia antes de encerrar.
     await flushRequestLog()
-    logger.framework('Framework stopped successfully')
+    logger.framework('Servidor parado')
   }
 
   /** Na ordem inversa da carga. Um plugin que quebra não impede os outros de fechar o que abriram. */
@@ -949,7 +1056,7 @@ export class FluxStackFramework {
       try {
         await this.pluginRegistry.get(name)?.[hook]?.(this.pluginContext)
       } catch (error) {
-        logger.error(`Plugin '${name}' ${hook} hook failed: ${describeError(error)}`)
+        logger.error(`O gancho ${hook} do plugin '${name}' falhou: ${describeError(error)}`)
       }
     }
   }
@@ -967,25 +1074,41 @@ export class FluxStackFramework {
   }
 
   async listen(callback?: () => void) {
-    // Produção: aborta o boot se JWT_SECRET/APP_SESSION_SECRET estiverem com
-    // defaults inseguros (no-op em dev/test). Antes de carregar plugins/abrir porta.
-    assertProductionSecretsFromEnv()
-
-    // Start the framework (load plugins)
-    await this.start()
+    // O dev religa a cada mudança: só avisa da primeira vez.
+    if (!existsSync(process.env.FLUXSTACK_DEV_MARK ?? '')) {
+      for (const notice of removedVariableNotices()) logger.warn(notice)
+    }
+    for (const warning of deploySecretWarnings()) logger.warn(warning)
 
     const port = this.cfg.server.port
-    const apiPrefix = this.cfg.server.apiPrefix
 
     // Dev: respeita HOST (padrão localhost). Sem hostname o Bun escuta em todas as
     // interfaces e expõe o dev server do Vite na rede. Em produção continua em
     // todas as interfaces, porque Docker/proxy precisam alcançar a porta.
     const hostname = isDevelopment() ? this.cfg.server.host || 'localhost' : undefined
 
-    if (hostname) await assertPortFree(port, hostname)
+    if (hostname) {
+      try {
+        await assertPortFree(port, hostname)
+      } catch (error) {
+        // Antes de ligar o Vite, e com exit: num erro comum, o `bun --watch` fica vivo esperando um arquivo mudar.
+        logger.error(error instanceof Error ? error.message : String(error))
+        process.exit(1)
+      }
+    }
+
+    // Start the framework (load plugins)
+    await this.start()
+
     const maxRequestBodySize = this.cfg.server.maxRequestBodyBytes ?? 10_485_760
     this.app.listen(
-      { port, maxRequestBodySize, reusePort: this.cfg.server.reusePort ?? false, ...(hostname && { hostname }) },
+      {
+        port,
+        maxRequestBodySize,
+        idleTimeout: this.cfg.server.idleTimeoutSeconds ?? 120,
+        reusePort: this.cfg.server.reusePort ?? false,
+        ...(hostname && { hostname }),
+      },
       () => {
         // Em JSON, uma linha que não é JSON atrapalha quem lê o log.
         const showBanner = this.cfg.server.showBanner !== false && this.cfg.logging.format !== 'json'
@@ -1000,7 +1123,6 @@ export class FluxStackFramework {
         const startupInfo: StartupInfo = {
           port,
           host: this.cfg.server.host || 'localhost',
-          apiPrefix,
           environment: this.context.environment,
           pluginCount: registeredPlugins.length,
           vitePort: this.cfg.client?.port,
@@ -1011,9 +1133,9 @@ export class FluxStackFramework {
         }
 
         // Display banner if enabled
-        if (showBanner) {
-          displayStartupBanner(startupInfo)
-        }
+        if (showBanner && devTools.current?.terminal) {
+          devTools.current.ready({ port, host: startupInfo.host ?? 'localhost', swagger: pluginsConfig.swaggerEnabled })
+        } else if (showBanner) displayStartupBanner(startupInfo)
 
         jobs.start()
 

@@ -10,18 +10,14 @@
  * 3. POST /logout → logout() → destroi sessão → remove cookie
  */
 
-import { createHash } from 'node:crypto'
 import type { Guard, Authenticatable, UserProvider, RequestContext } from '../contracts'
-import { Hash } from '../HashManager'
+import { checkCredentials } from '../checkCredentials'
+import { accountMark, isSameAccount } from '../passwordMark'
 import type { SessionManager } from '../sessions/SessionManager'
 import { LOGIN_COOKIE } from '@app/shared/login-cookie'
 
-/** Muda quando a senha muda. Não é a senha nem o hash dela, que não precisam ir para o storage das sessões. */
-const passwordMark = (user: Authenticatable) =>
-  createHash('sha256').update(`sessão:${user.getAuthPassword()}`).digest('hex').slice(0, 32)
-
 /**
- * Quem está numa sessão, ou null se ela venceu, se a conta foi apagada ou se a senha mudou depois do login.
+ * Quem está numa sessão, ou null se ela venceu, se a conta foi apagada ou se a senha ou o e-mail mudou depois do login.
  * `usedAt`: quando a pessoa usou o site, para renovar o prazo.
  */
 export async function sessionUser(
@@ -33,7 +29,7 @@ export async function sessionUser(
   const data = await sessions.read(sessionId)
   if (!data?.userId) return null
   const user = await provider.retrieveById(data.userId as string | number)
-  if (!user || data._password !== passwordMark(user)) return null
+  if (!user || !isSameAccount(data._password, user)) return null
   await sessions.renew(sessionId, data, usedAt)
   return user
 }
@@ -94,26 +90,14 @@ export class SessionGuard implements Guard {
   }
 
   async attempt(credentials: Record<string, unknown>, _remember?: boolean): Promise<Authenticatable | null> {
-    // 1. Buscar usuário pelas credenciais (SEM password)
-    const user = await this.provider.retrieveByCredentials(credentials)
-    if (!user) {
-      await Hash.checkNothing(String(credentials.password ?? ''))
-      return null
-    }
-
-    // 2. Validar password
-    const valid = await this.provider.validateCredentials(user, credentials)
-    if (!valid) return null
-
-    // 3. Login
-    await this.login(user)
-
+    const user = await checkCredentials(this.provider, credentials)
+    if (user) await this.login(user)
     return user
   }
 
   async login(user: Authenticatable, _remember?: boolean): Promise<void> {
     if (!this.request) {
-      throw new Error('SessionGuard: request context not set. Call setRequest() first.')
+      throw new Error('SessionGuard: falta o pedido. Chame setRequest() antes.')
     }
 
     const config = this.sessions.getConfig()
@@ -132,7 +116,7 @@ export class SessionGuard implements Guard {
     }
 
     // 2. Salvar userId na sessão
-    await this.sessions.assignTo(user.getAuthId(), sessionId, { _password: passwordMark(user) })
+    await this.sessions.assignTo(user.getAuthId(), sessionId, { _password: accountMark(user) })
 
     // 3. Setar cookies
     const { secure, sameSite, path, domain } = config
@@ -152,10 +136,11 @@ export class SessionGuard implements Guard {
     // 1. Destruir a sessão (todas que o navegador trouxe: ver sessionIds)
     for (const id of this.sessionIds()) await this.sessions.destroy(id)
 
-    // 2. Remover cookie
-    this.request.removeCookie(config.cookieName)
+    // 2. Remover cookies. O navegador só apaga com o mesmo domínio e caminho com que gravou.
     const { secure, sameSite, path, domain } = config
-    this.request.setCookie(LOGIN_COOKIE, '', { maxAge: 0, httpOnly: false, secure, sameSite, path, domain })
+    const options = { maxAge: 0, secure, sameSite, path, domain }
+    this.request.setCookie(config.cookieName, '', { ...options, httpOnly: config.httpOnly })
+    this.request.setCookie(LOGIN_COOKIE, '', { ...options, httpOnly: false })
 
     // 3. Limpar cache
     this.resolvedUser = null

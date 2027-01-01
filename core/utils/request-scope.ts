@@ -5,6 +5,14 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { processSingleton } from '@core/utils/process-singleton'
 
+/** O que o `proxy` do projeto decidiu para um pedido que segue adiante (ver core/server/proxy.ts). */
+export interface RuleOutcome {
+  /** Para pôr na resposta. */
+  headers?: Headers | undefined
+  /** A regra olhou quem pediu. */
+  personal: boolean
+}
+
 export interface RequestScope {
   readonly id: string
   readonly startedAt: number
@@ -12,12 +20,18 @@ export interface RequestScope {
   route?: string | undefined
   /** Já está no log de pedidos. */
   logged?: boolean
+  /** O `proxy` já rodou. */
+  rule?: RuleOutcome | undefined
+  /** Algo falhou ao atendê-lo. */
+  failed?: boolean
   /** A resposta já saiu. */
   sent: boolean
   /** O que roda depois dela. */
   readonly waiting: Array<() => void>
   /** Página enviada aos poucos: termina junto com o envio. */
   body?: Promise<void> | undefined
+  /** A rota responde aos poucos; `error`, se falhou no meio. */
+  stream?: { error?: unknown }
   /** Encerra o envio: quem pediu foi embora. */
   giveUp?: (() => void) | undefined
 }

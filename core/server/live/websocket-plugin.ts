@@ -8,13 +8,15 @@ import { getElysiaApp } from '@core/plugins/host-app'
 import { canUseLiveApi } from './http-access'
 import { pluginsConfig } from '@config'
 import { resolveClientIP, trustedProxyHops } from '@core/utils/client-ip'
-import { generateLiveComponentsFile } from '@fluxstack/live/build'
 import path from 'path'
-import { writeLiveRoomsFile } from '@core/build/live-rooms-file'
+import { writeLiveFiles } from '@core/build/live-files'
 import { findRoomClasses } from './room-classes'
 import { setLiveServer } from './live-server'
 import { observeAction } from '@core/server/monitoring'
 import { logger } from '@core/utils/logger'
+import { devTools } from '@core/utils/dev-tools'
+
+const MB = 1024 * 1024
 
 /** Só neste módulo, no processo do servidor. No app, use `getLiveServer()`, que vale também em Server Actions. */
 export let liveServer: LiveServer | null = null
@@ -31,7 +33,7 @@ const getRemoteAddress = (request: Request, socketAddress: string) =>
 export const liveComponentsPlugin: Plugin = {
   name: 'live-components',
   version: '2.0.0',
-  description: 'Real-time Live Components powered by @fluxstack/live',
+  description: 'Live Components em tempo real, com o @fluxstack/live',
   author: 'FluxStack Team',
   priority: 'normal',
   category: 'core',
@@ -45,16 +47,7 @@ export const liveComponentsPlugin: Plugin = {
     // Em PROD: o app/server/live não existe no dist — o registro estático já
     // foi gerado no build e bundlado. Pular a geração (evita erro de FS).
     if (!isProd) {
-      generateLiveComponentsFile({
-        componentsDir: componentsPath,
-        outFile: path.join(__dirname, 'auto-generated-components.ts'),
-        importPrefix: '@app/server/live',
-      })
-      writeLiveRoomsFile({
-        roomsDir: path.join(componentsPath, 'rooms'),
-        outFile: path.join(__dirname, 'auto-generated-rooms.ts'),
-        importPrefix: '@app/server/live/rooms',
-      })
+      writeLiveFiles()
     }
     const { liveComponentClasses } = await import('./auto-generated-components')
     const { liveRoomModules } = await import('./auto-generated-rooms')
@@ -77,11 +70,18 @@ export const liveComponentsPlugin: Plugin = {
       sse: pluginsConfig.liveSseEnabled ? { path: '/api/live/sse', getRemoteAddress } : false,
       // Transporte HTTP puro (long-polling): passa em qualquer rede.
       http: pluginsConfig.liveHttpEnabled ? { path: '/api/live/http', getRemoteAddress } : false,
-      // Onde o staticFilesPlugin serve os arquivos recebidos
-      fileUpload: { publicPath: '/api/uploads' },
+      fileUpload: {
+        // A pasta e o endereço em que o staticFilesPlugin serve os arquivos recebidos
+        uploadsDir: pluginsConfig.staticUploadsDir,
+        publicPath: '/api/uploads',
+        maxUploadSize: pluginsConfig.liveUploadMaxFileMb * MB,
+        maxBytesPerUser: pluginsConfig.liveUploadUserMbPerDay * MB,
+        maxBytesPerIp: pluginsConfig.liveUploadIpMbPerDay * MB,
+      },
       rooms: [...findRoomClasses(liveRoomModules), ...pendingRoomClasses],
       components: liveComponentClasses,
       wrapAction: observeAction,
+      onRefused: (refusal) => devTools.current?.refused(refusal),
       logger,
     })
 
@@ -95,11 +95,11 @@ export const liveComponentsPlugin: Plugin = {
     pendingRoomClasses.length = 0
 
     await liveServer.start()
-    context.logger.debug('Live Components started via @fluxstack/live')
+    context.logger.debug('Live Components iniciados com o @fluxstack/live')
   },
 
   onServerStart: async (context: PluginContext) => {
-    context.logger.debug('Live Components WebSocket ready on /api/live/ws')
+    context.logger.debug('WebSocket dos Live Components em /api/live/ws')
   },
 
   // Antes de esperar os pedidos em andamento: SSE e long-polling não terminam sozinhos.

@@ -1,5 +1,6 @@
 import type { PluginContext } from '@core/plugins/types'
 import { clientConfig } from '@config'
+import { devTools } from '@core/utils/dev-tools'
 import type { AddressInfo } from 'net'
 import type { LogLevel } from 'vite'
 // Dynamic import type for vite
@@ -27,8 +28,6 @@ export async function setupViteDev(context: PluginContext): Promise<string | nul
   const vitePort = (clientConfig.vite.port as number) || 5173
   const viteHost = (clientConfig.vite.host as string) || 'localhost'
   const logLevel = clientConfig.vite.logLevel as LogLevel
-  // Import group logger utilities
-  const { endGroup } = await import('@core/utils/logger/group-logger')
 
   try {
     // Dynamic import of vite
@@ -42,12 +41,14 @@ export async function setupViteDev(context: PluginContext): Promise<string | nul
         strictPort: true,
       },
       logLevel: logLevel,
+      // Quem escolhe um VITE_LOG_LEVEL quer o log do Vite como ele é.
+      ...(devTools.current && !logLevel ? { customLogger: devTools.current.viteLogger } : {}),
     })
 
     await viteServer.listen()
 
-    context.logger.debug(`Vite server started on ${viteHost}:${vitePort} (internal proxy)`)
-    context.logger.debug('Hot reload coordination active')
+    context.logger.debug(`Vite ligado em ${viteHost}:${vitePort} (proxy interno)`)
+    context.logger.debug('Recarga ao salvar ligada')
 
     // Store Vite config in context for later use
     ;(
@@ -61,7 +62,7 @@ export async function setupViteDev(context: PluginContext): Promise<string | nul
     // Setup cleanup on process exit
     const cleanup = async () => {
       if (viteServer) {
-        context.logger.debug('🛑 Stopping Vite server...')
+        context.logger.debug('🛑 Parando o Vite...')
         await viteServer.close()
         viteServer = null
       }
@@ -82,19 +83,10 @@ export async function setupViteDev(context: PluginContext): Promise<string | nul
       (errorMessage.includes('Port') && errorMessage.includes('is in use'))
 
     if (isPortInUse) {
-      endGroup()
-      console.log('') // Separator line
-      context.logger.error(`❌ Failed to start Vite: Port ${vitePort} is already in use`)
-      context.logger.info(`💡 Try one of these solutions:`)
-      context.logger.info(`   1. Stop the process using port ${vitePort}`)
-      context.logger.info(`   2. Change VITE_PORT in your .env file`)
-      context.logger.info(
-        `   3. Kill the process: ${process.platform === 'win32' ? `netstat -ano | findstr :${vitePort}` : `lsof -ti:${vitePort} | xargs kill -9`}`,
-      )
-      process.exit(1)
+      throw new Error(`Vite: a porta ${vitePort} já está em uso`)
     } else {
-      context.logger.error('❌ Failed to start Vite server:', errorMessage)
-      context.logger.debug('Full error:', error)
+      context.logger.error('❌ O Vite não ligou:', errorMessage)
+      context.logger.debug('Erro completo:', error)
       return null
     }
   }

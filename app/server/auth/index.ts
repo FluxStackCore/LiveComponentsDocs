@@ -60,6 +60,7 @@ export { auth, guest, authOptional } from './middleware'
 // ===== Boot =====
 
 import { AuthManager } from './AuthManager'
+import { mailProblem } from './siteAddress'
 import { HashManager, setHashManager } from './HashManager'
 import { RateLimiter } from './RateLimiter'
 import { SessionManager } from './sessions/SessionManager'
@@ -70,12 +71,15 @@ import type { UserProvider } from './contracts'
 import { processSingleton } from '@core/plugins/built-in/rsc/scope'
 import { authConfig } from '@config/system/auth.config'
 import { sessionConfig } from '@config/system/session.config'
+import { serverLog } from '@core/utils/server-log'
 
 interface AuthInstances {
   authManager: AuthManager
   rateLimiter: RateLimiter
   sessionManager: SessionManager
   liveTickets: CacheDriver
+  accountLinks: CacheDriver
+  knownDevices: CacheDriver
 }
 
 /** Um por processo: as Server Actions rodam em outra cópia deste módulo. */
@@ -128,6 +132,12 @@ export function initAuth({ provider, sessionStore }: AuthOptions = {}): AuthInst
   // Idem: pedir bilhetes sem parar não pode apagar sessões.
   const liveTickets = inMemory ? new MemoryCacheDriver() : cache
 
+  const accountLinks = inMemory ? new MemoryCacheDriver() : cache
+  const knownDevices = inMemory ? new MemoryCacheDriver({ maxEntries: 100_000 }) : cache
+
+  const problem = mailProblem()
+  if (problem) serverLog.warn(`"Esqueci a senha" e a confirmação de e-mail não funcionam neste servidor: ${problem}.`)
+
   // 4. Criar Auth Manager
   const authManager = new AuthManager(
     {
@@ -161,16 +171,15 @@ export function initAuth({ provider, sessionStore }: AuthOptions = {}): AuthInst
   // 6. Conectar middleware
   setAuthManagerForMiddleware(authManager)
 
-  if (process.env.NODE_ENV !== 'production')
-    console.log(
-      `🔐 Auth system initialized (guard: ${authConfig.defaults.guard}, hash: ${authConfig.passwords.hashAlgorithm})`,
-    )
-
-  return Object.assign(instances, { authManager, rateLimiter, sessionManager, liveTickets })
+  return Object.assign(instances, { authManager, rateLimiter, sessionManager, liveTickets, accountLinks, knownDevices })
 }
 
 function initialized<T>(instance: T | undefined): T {
-  if (!instance) throw new Error('Auth not initialized. Call initAuth() first.')
+  if (!instance) {
+    throw new Error(
+      'O login não foi iniciado: chame initAuth() antes. Num teste de Server Action, use `runAction`, de @server/testing.',
+    )
+  }
   return instance
 }
 
@@ -192,6 +201,16 @@ export function getSessionManager(): SessionManager {
 /** Bilhetes da conexão Live (ver ./live.ts). */
 export function getLiveTickets(): CacheDriver {
   return initialized(instances.liveTickets)
+}
+
+/** Códigos dos links mandados por e-mail (ver ./accountEmails.ts). */
+export function getAccountLinks(): CacheDriver {
+  return initialized(instances.accountLinks)
+}
+
+/** Navegadores em que cada pessoa já entrou (ver ./knownDevice.ts). */
+export function getKnownDevices(): CacheDriver {
+  return initialized(instances.knownDevices)
 }
 
 export { buildRequestContext }

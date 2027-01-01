@@ -6,6 +6,8 @@ interface ErrorBoundaryProps {
   children: ReactNode
   fallback?: ReactNode | ((error: Error, reset: () => void) => ReactNode)
   onError?: (error: Error, errorInfo: ErrorInfo) => void
+  /** Quando muda, o erro sai da tela: o endereço da página, por exemplo. */
+  resetKey?: unknown
 }
 
 interface ErrorBoundaryState {
@@ -21,8 +23,12 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
-    console.error('[FluxStack] Component error:', error, errorInfo.componentStack)
+    console.error('[FluxStack] Erro num componente:', error, errorInfo.componentStack)
     this.props.onError?.(error, errorInfo)
+  }
+
+  componentDidUpdate({ resetKey }: ErrorBoundaryProps) {
+    if (this.state.hasError && resetKey !== this.props.resetKey) this.reset()
   }
 
   reset = () => {

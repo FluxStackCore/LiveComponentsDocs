@@ -5,8 +5,7 @@ import type { BundleResult, BundleOptions } from '../types/build'
 import { buildLogger } from '../utils/build-logger'
 import { NOTICE } from './image-plugin'
 import { writeProductionEntry } from './production-entry'
-import { writeLiveRoomsFile } from './live-rooms-file'
-import { generateLiveComponentsFile } from '@fluxstack/live/build'
+import { writeLiveFiles } from './live-files'
 
 /** Ferramentas de build: fora do pacote do servidor e desnecessárias em produção. */
 export const BUILD_ONLY_PACKAGES = [
@@ -16,7 +15,6 @@ export const BUILD_ONLY_PACKAGES = [
   'vite',
   '@vitejs/plugin-react',
   'rollup',
-  'vite-plugin-checker',
   'sharp',
 ]
 
@@ -24,7 +22,6 @@ export interface BundlerConfig {
   target: 'bun' | 'node' | 'docker'
   outDir: string
   sourceMaps: boolean
-  minify?: boolean
   external?: string[]
 }
 
@@ -36,8 +33,8 @@ export class Bundler {
   }
 
   async bundleClient(options: BundleOptions = {}): Promise<BundleResult> {
-    buildLogger.section('Client Build', '⚡')
-    buildLogger.step('Starting Vite build...')
+    buildLogger.section('Build do navegador', '⚡')
+    buildLogger.step('Rodando o build do Vite...')
 
     const startTime = Date.now()
 
@@ -50,9 +47,6 @@ export class Bundler {
         env: {
           ...process.env,
           NODE_ENV: 'production', // Force production environment for builds
-          VITE_BUILD_OUTDIR: this.config.outDir,
-          VITE_BUILD_MINIFY: (this.config.minify || false).toString(),
-          VITE_BUILD_SOURCEMAPS: this.config.sourceMaps.toString(),
           ...options.env,
         },
       })
@@ -61,7 +55,7 @@ export class Bundler {
       const duration = Date.now() - startTime
 
       if (exitCode === 0) {
-        buildLogger.success(`Client bundle completed in ${buildLogger.formatDuration(duration)}`)
+        buildLogger.success(`Pacote do navegador pronto em ${buildLogger.formatDuration(duration)}`)
         const output = await new Response(buildProcess.stdout).text()
         for (const line of new Set(output.split(/\r?\n/))) {
           if (line.startsWith(NOTICE)) buildLogger.warn(line.slice(NOTICE.length))
@@ -75,13 +69,13 @@ export class Bundler {
       } else {
         const stdout = await new Response(buildProcess.stdout).text()
         const stderr = await new Response(buildProcess.stderr).text()
-        buildLogger.error('Client bundle failed')
+        buildLogger.error('O pacote do navegador falhou')
         if (stdout.trim()) buildLogger.error(`stdout:\n${stdout.trim()}`)
         if (stderr.trim()) buildLogger.error(`stderr:\n${stderr.trim()}`)
         return {
           success: false,
           duration,
-          error: stderr || stdout || 'Client build failed',
+          error: stderr || stdout || 'O build do navegador falhou',
         }
       }
     } catch (error) {
@@ -89,13 +83,13 @@ export class Bundler {
       return {
         success: false,
         duration,
-        error: error instanceof Error ? error.message : 'Unknown error',
+        error: error instanceof Error ? error.message : 'Erro desconhecido',
       }
     }
   }
 
   async bundleServer(entryPoint: string, options: BundleOptions = {}): Promise<BundleResult> {
-    buildLogger.section('Server Build', '⚡')
+    buildLogger.section('Build do servidor', '⚡')
 
     const startTime = Date.now()
 
@@ -141,7 +135,7 @@ export class Bundler {
 
       if (exitCode === 0) {
         writeProductionEntry(this.config.outDir)
-        buildLogger.success(`Server bundle completed in ${buildLogger.formatDuration(duration)}`)
+        buildLogger.success(`Pacote do servidor pronto em ${buildLogger.formatDuration(duration)}`)
 
         return {
           success: true,
@@ -153,14 +147,14 @@ export class Bundler {
         const stdout = await new Response(buildProcess.stdout).text()
         const stderr = await new Response(buildProcess.stderr).text()
 
-        buildLogger.error('Server bundle failed')
+        buildLogger.error('O pacote do servidor falhou')
         if (stdout.trim()) buildLogger.error(`stdout:\n${stdout.trim()}`)
         if (stderr.trim()) buildLogger.error(`stderr:\n${stderr.trim()}`)
 
         return {
           success: false,
           duration,
-          error: stderr || stdout || 'Server build failed',
+          error: stderr || stdout || 'O build do servidor falhou',
         }
       }
     } catch (error) {
@@ -169,127 +163,7 @@ export class Bundler {
       return {
         success: false,
         duration,
-        error: error instanceof Error ? error.message : 'Unknown error',
-      }
-    }
-  }
-
-  async compileToExecutable(
-    entryPoint: string,
-    outputName: string = 'app',
-    options: BundleOptions = {},
-  ): Promise<BundleResult> {
-    buildLogger.section('Executable Build', '📦')
-
-    const startTime = Date.now()
-
-    try {
-      this.discoverLiveComponents()
-
-      // Ensure output directory exists
-      this.ensureOutputDirectory()
-
-      const outputPath = join(this.config.outDir, outputName)
-
-      // Get external dependencies
-      const external = this.getExternalDependencies(options)
-
-      // Use target from options or fall back to config
-      const target = options.target || this.config.target
-
-      const buildArgs = [
-        'bun',
-        'build',
-        entryPoint,
-        '--compile',
-        '--outfile',
-        outputPath,
-        '--target',
-        target,
-        ...external.flatMap((ext) => ['--external', ext]),
-      ]
-
-      if (this.config.sourceMaps) {
-        buildArgs.push('--sourcemap')
-      }
-
-      if (this.config.minify) {
-        buildArgs.push('--minify')
-      }
-
-      // Add Windows-specific options if provided
-      if (options.executable?.windows) {
-        const winOpts = options.executable.windows
-        if (winOpts.hideConsole) {
-          buildArgs.push('--windows-hide-console')
-        }
-        if (winOpts.icon) {
-          buildArgs.push('--windows-icon', winOpts.icon)
-        }
-        if (winOpts.title) {
-          buildArgs.push('--windows-title', winOpts.title)
-        }
-        if (winOpts.publisher) {
-          buildArgs.push('--windows-publisher', winOpts.publisher)
-        }
-        if (winOpts.version) {
-          buildArgs.push('--windows-version', winOpts.version)
-        }
-        if (winOpts.description) {
-          buildArgs.push('--windows-description', winOpts.description)
-        }
-        if (winOpts.copyright) {
-          buildArgs.push('--windows-copyright', winOpts.copyright)
-        }
-      }
-
-      // Add custom build arguments if provided
-      if (options.executable?.customArgs) {
-        buildArgs.push(...options.executable.customArgs)
-      }
-
-      buildLogger.step(`Compiling ${entryPoint} to ${outputPath}...`)
-
-      const buildProcess = spawn({
-        cmd: buildArgs,
-        stdout: 'pipe',
-        stderr: 'pipe',
-        env: {
-          ...process.env,
-          NODE_ENV: 'production',
-          ...options.env,
-        },
-      })
-
-      const exitCode = await buildProcess.exited
-      const duration = Date.now() - startTime
-
-      if (exitCode === 0) {
-        buildLogger.success(`Executable compiled in ${buildLogger.formatDuration(duration)}`)
-
-        return {
-          success: true,
-          duration,
-          outputPath,
-          entryPoint: outputPath,
-        }
-      } else {
-        buildLogger.error('Executable compilation failed')
-
-        const stderr = await new Response(buildProcess.stderr).text()
-        return {
-          success: false,
-          duration,
-          error: stderr || 'Executable compilation failed',
-        }
-      }
-    } catch (error) {
-      const duration = Date.now() - startTime
-
-      return {
-        success: false,
-        duration,
-        error: error instanceof Error ? error.message : 'Unknown error',
+        error: error instanceof Error ? error.message : 'Erro desconhecido',
       }
     }
   }
@@ -310,24 +184,23 @@ export class Bundler {
     }
   }
 
+  private liveComponents: number | undefined
+
   /**
-   * Scan and generate the Live Components registration file.
+   * Refaz as listas de Live Components e de salas, uma vez por build. Antes da conferência de tipos: a lista antiga
+   * ainda importaria um componente apagado.
    */
+  writeLiveLists(): number {
+    this.liveComponents ??= writeLiveFiles()
+    return this.liveComponents
+  }
+
   private discoverLiveComponents(): void {
-    writeLiveRoomsFile({
-      roomsDir: join(process.cwd(), 'app', 'server', 'live', 'rooms'),
-      outFile: join(process.cwd(), 'core', 'server', 'live', 'auto-generated-rooms.ts'),
-      importPrefix: '@app/server/live/rooms',
-    })
-    const count = generateLiveComponentsFile({
-      componentsDir: join(process.cwd(), 'app', 'server', 'live'),
-      outFile: join(process.cwd(), 'core', 'server', 'live', 'auto-generated-components.ts'),
-      importPrefix: '@app/server/live',
-    })
+    const count = this.writeLiveLists()
     if (count >= 0) {
-      buildLogger.success(`Discovered ${count} Live Components`)
+      buildLogger.success(`${count} Live Components encontrados`)
     } else {
-      buildLogger.warn('No app/server/live/ directory found, skipping component discovery')
+      buildLogger.warn('Não há a pasta app/server/live/: nenhum Live Component a registrar')
     }
   }
 

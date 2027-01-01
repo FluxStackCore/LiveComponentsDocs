@@ -42,16 +42,21 @@ import '@server/jobs'
 // copiam este arquivo, então herdam a mesma trava.
 if (shouldEnableDevAuth()) {
   registerAuthProvider(new DevAuthProvider())
-  console.log('🔓 DevAuthProvider registered (dev only — DEV_AUTH_ENABLED=false desliga)')
 }
 
 // Contas e sessões ficam na memória e somem ao reiniciar. Para guardar: initAuth({ provider, sessionStore })
 // https://github.com/FluxStackCore/FluxStack/blob/main/LLMD/resources/database.md
 initAuth()
 
+// Do que o site precisa para atender (GET /api/ready): ver app/server/ready.ts
+//   ready.check('banco', () => db().query('SELECT 1').get())
+
 // Mandar os erros do servidor a um serviço (Sentry etc.):
 //   import { onError } from '@core/server/monitoring'
 //   onError((error, { source, name, requestId }) => Sentry.captureException(error, { tags: { source, name, requestId } }))
+
+// Redirecionar, levar ao login quem não entrou, pôr cabeçalhos: crie app/server/proxy.ts e registre com .use(proxy)
+// https://github.com/FluxStackCore/FluxStack/blob/main/LLMD/resources/request-rules.md
 
 const framework = new FluxStackFramework()
   .use(swaggerPlugin)
@@ -66,7 +71,7 @@ const framework = new FluxStackFramework()
 // exemplos prontos: MemoryCacheDriver, FileCacheDriver, HybridCacheDriver.
 //
 //   import { HybridCacheDriver } from '@server/cache'
-//   setRscCacheDriver(new HybridCacheDriver({ dir: '.cache/pages' }))
+//   setRscCacheDriver(new HybridCacheDriver({ dir: '.cache/pages', maxEntries: 50_000 }))
 //
 setRscCacheDriver(cacheManager.driver())
 

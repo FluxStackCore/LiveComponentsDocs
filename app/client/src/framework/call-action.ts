@@ -1,7 +1,6 @@
 // Server Actions no navegador: o React chama `callAction` quando um client component
 // (ou um <form action>) usa uma função 'use server'.
 import { createFromFetch, createTemporaryReferenceSet, encodeReply } from '@vitejs/plugin-rsc/browser'
-import { CSRF_COOKIE } from '@core/utils/csrf'
 import { ACTION_HEADER, LOCATION_HEADER, REDIRECT_HEADER } from '@core/utils/rsc-action'
 import { browserLoad } from './navigation'
 import type { ActionFailure, RscPayload } from './payload'
@@ -14,30 +13,18 @@ const NOT_SENT = 'O site foi atualizado e o envio não foi feito. Copie o que es
 /** Respostas do proxy enquanto o servidor não atende. */
 const UNAVAILABLE = new Set([502, 503, 504])
 
-let acted = false
+let changed = false
+
+/** Uma ação, uma gravação pela API ou `refresh()`: os dados podem ter mudado. */
+export const dataChanged = (): void => {
+  changed = true
+}
 
 /**
- * Depois de uma ação, o navegador confere com o servidor antes de reaproveitar uma página
- * que guardou: o `stale-while-revalidate` dela mostraria o dado de antes.
+ * Depois disso, o navegador confere com o servidor antes de reaproveitar uma página que
+ * guardou: o `stale-while-revalidate` dela (que o Firefox segue) mostraria o dado de antes.
  */
-export const pageCacheMode = (): RequestCache => (acted ? 'no-cache' : 'default')
-
-const readCsrfToken = () =>
-  document.cookie
-    .split('; ')
-    .find((cookie) => cookie.startsWith(`${CSRF_COOKIE}=`))
-    ?.slice(CSRF_COOKIE.length + 1)
-
-/** O token vem num cookie junto com o HTML; se ele não estiver lá, pede um. */
-async function csrfToken(): Promise<string> {
-  const saved = readCsrfToken()
-  if (saved) return saved
-  const { token = '' }: { token?: string } = await fetch('/api/__csrf').then(
-    (response) => response.json(),
-    () => ({}),
-  )
-  return token
-}
+export const pageCacheMode = (): RequestCache => (changed ? 'no-cache' : 'default')
 
 export async function offerReload(message: string, signal?: AbortSignal): Promise<void> {
   if (await showNotice(message, 'Recarregar', signal)) browserLoad.reload()
@@ -55,9 +42,9 @@ interface Call {
 
 async function send(rscUrl: string, call: Call, signal: AbortSignal): Promise<ActionReply | null> {
   const { id, body, temporaryReferences, isForm } = call
-  acted = true
-  const headers = { [ACTION_HEADER]: id, 'X-CSRF-Token': await csrfToken() }
-  const response = await fetch(rscUrl, { method: 'POST', body, headers }).catch(() => null)
+  dataChanged()
+  // O token CSRF é posto pelo `fetch` (core/client/csrf-fetch.ts).
+  const response = await fetch(rscUrl, { method: 'POST', body, headers: { [ACTION_HEADER]: id } }).catch(() => null)
   if (!response || (isForm && UNAVAILABLE.has(response.status))) {
     if (!isForm) throw new Error(NO_ANSWER)
     // Pode ter chegado ao servidor: só a pessoa decide enviar de novo.

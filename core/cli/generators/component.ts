@@ -5,9 +5,12 @@ import { buildLogger } from '@core/utils/build-logger'
 
 export class ComponentGenerator implements Generator {
   name = 'component'
-  description = 'Generate a new React component'
+  description = 'Gera um componente React'
+  templates = ['basic', 'functional', 'page', 'form', 'full'] as const
 
   async generate(context: GeneratorContext, options: GeneratorOptions): Promise<void> {
+    // `ContactForm --template form` é ContactForm, e não ContactFormForm
+    if (options.template === 'form') options = { ...options, name: options.name.replace(/(?<=.)[-_]?form$/i, '') }
     const template = this.getTemplate(options.template)
 
     if (template.hooks?.beforeGenerate) {
@@ -17,7 +20,7 @@ export class ComponentGenerator implements Generator {
     const files = await templateEngine.processTemplate(template, context, options)
 
     if (options.dryRun) {
-      buildLogger.info(`\n📋 Would generate component '${options.name}':\n`)
+      buildLogger.info(`\n📋 O componente '${options.name}' teria estes arquivos:\n`)
       for (const file of files) {
         buildLogger.info(`${file.action === 'create' ? '📄' : '✏️'} ${file.path}`)
       }
@@ -31,7 +34,7 @@ export class ComponentGenerator implements Generator {
       await template.hooks.afterGenerate(context, options, filePaths)
     }
 
-    buildLogger.success(`Generated component '${options.name}' with ${files.length} files`)
+    buildLogger.success(`Componente '${options.name}' gerado, com ${files.length} arquivos`)
   }
 
   private getTemplate(templateName?: string): Template {
@@ -52,7 +55,7 @@ export class ComponentGenerator implements Generator {
   private getBasicTemplate(): Template {
     return {
       name: 'basic-component',
-      description: 'Basic React component with TypeScript',
+      description: 'Componente React simples, em TypeScript',
       files: [
         {
           path: 'app/client/src/components/{{pascalName}}/{{pascalName}}.tsx',
@@ -118,13 +121,14 @@ export { default } from './{{pascalName}}'
       ],
       hooks: {
         afterGenerate: async (context, options, files) => {
-          context.logger.info(`Generated component files:`)
+          context.logger.info(`Arquivos do componente:`)
           files.forEach((file) => {
             context.logger.info(`  - ${file}`)
           })
-          context.logger.info(`\nUsage example:`)
-          context.logger.info(`import { ${options.name} } from './components/${options.name}'`)
-          context.logger.info(`\n<${options.name}>Content here</${options.name}>`)
+          context.logger.info(`\nExemplo de uso:`)
+          const { pascalName } = templateEngine.names(options.name)
+          context.logger.info(`import { ${pascalName} } from '@client/src/components/${pascalName}'`)
+          context.logger.info(`\n<${pascalName}>Conteúdo aqui</${pascalName}>`)
         },
       },
     }
@@ -133,11 +137,13 @@ export { default } from './{{pascalName}}'
   private getFunctionalTemplate(): Template {
     return {
       name: 'functional-component',
-      description: 'Functional component with hooks',
+      description: 'Componente com hooks',
       files: [
         {
           path: 'app/client/src/components/{{pascalName}}/{{pascalName}}.tsx',
-          content: `import React, { useState, useEffect } from 'react'
+          content: `'use client'
+
+import React, { useState, useEffect } from 'react'
 import './{{pascalName}}.css'
 
 export interface {{pascalName}}Props {
@@ -151,7 +157,7 @@ export const {{pascalName}}: React.FC<{{pascalName}}Props> = ({
   ...props 
 }) => {
   const [loading, setLoading] = useState(false)
-  const [data, setData] = useState<Record<string, unknown> | null>(null)
+  const [data, setData] = useState<{ message: string; timestamp: Date } | null>(null)
 
   useEffect(() => {
     // Component initialization logic
@@ -168,11 +174,11 @@ export const {{pascalName}}: React.FC<{{pascalName}}Props> = ({
     try {
       // Simulate async operation
       await new Promise(resolve => setTimeout(resolve, 1000))
-      const result = { message: 'Action completed', timestamp: new Date() }
+      const result = { message: 'Ação concluída', timestamp: new Date() }
       setData(result)
       onAction?.(result)
     } catch (error) {
-      console.error('Action failed:', error)
+      console.error('A ação falhou:', error)
     } finally {
       setLoading(false)
     }
@@ -185,8 +191,8 @@ export const {{pascalName}}: React.FC<{{pascalName}}Props> = ({
       <div className="{{kebabName}}__content">
         {data && (
           <div className="{{kebabName}}__data">
-            <p>Last action: {data.message}</p>
-            <small>{data.timestamp?.toLocaleString()}</small>
+            <p>Última ação: {data.message}</p>
+            <small>{data.timestamp.toLocaleString()}</small>
           </div>
         )}
         
@@ -195,7 +201,7 @@ export const {{pascalName}}: React.FC<{{pascalName}}Props> = ({
           onClick={handleAction}
           disabled={loading}
         >
-          {loading ? 'Loading...' : 'Perform Action'}
+          {loading ? 'Carregando...' : 'Executar ação'}
         </button>
       </div>
     </div>
@@ -290,18 +296,18 @@ export { default } from './{{pascalName}}'
   private getPageTemplate(): Template {
     return {
       name: 'page-component',
-      description: 'Page: the file name becomes the route',
+      description: 'Página: o nome do arquivo vira a rota',
       files: [
         {
           path: 'app/client/src/pages/{{kebabName}}.tsx',
           content: `export const title = '{{pascalName}}'
-export const description = '{{pascalName}} page'
+export const description = 'Página {{pascalName}}'
 
 export default function {{pascalName}}Page() {
   return (
     <div className="mx-auto max-w-3xl px-4 py-10">
       <h1 className="text-4xl font-semibold text-white">{{pascalName}}</h1>
-      <p className="mt-4 text-gray-400">Edit app/client/src/pages/{{kebabName}}.tsx</p>
+      <p className="mt-4 text-gray-400">Edite app/client/src/pages/{{kebabName}}.tsx</p>
     </div>
   )
 }
@@ -310,8 +316,8 @@ export default function {{pascalName}}Page() {
       ],
       hooks: {
         afterGenerate: async (context, options) => {
-          context.logger.info(`Page at /${templateEngine.names(options.name).kebabName}`)
-          context.logger.info('With RSC_ENABLED=false (SPA), add the route in app/client/src/App.tsx instead')
+          context.logger.info(`Página em /${templateEngine.names(options.name).kebabName}`)
+          context.logger.info('Com RSC_ENABLED=false (SPA), acrescente a rota em app/client/src/App.tsx')
         },
       },
     }
@@ -320,11 +326,13 @@ export default function {{pascalName}}Page() {
   private getFormTemplate(): Template {
     return {
       name: 'form-component',
-      description: 'Form component with validation',
+      description: 'Formulário com validação',
       files: [
         {
           path: 'app/client/src/components/{{pascalName}}Form/{{pascalName}}Form.tsx',
-          content: `import React, { useState } from 'react'
+          content: `'use client'
+
+import React, { useState } from 'react'
 import './{{pascalName}}Form.css'
 
 export interface {{pascalName}}FormData {
@@ -358,17 +366,17 @@ export const {{pascalName}}Form: React.FC<{{pascalName}}FormProps> = ({
     const newErrors: Partial<{{pascalName}}FormData> = {}
     
     if (!formData.name.trim()) {
-      newErrors.name = 'Name is required'
+      newErrors.name = 'Informe o nome'
     }
     
     if (!formData.email.trim()) {
-      newErrors.email = 'Email is required'
+      newErrors.email = 'Informe o e-mail'
     } else if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(formData.email)) {
-      newErrors.email = 'Please enter a valid email'
+      newErrors.email = 'Informe um e-mail válido'
     }
     
     if (!formData.message.trim()) {
-      newErrors.message = 'Message is required'
+      newErrors.message = 'Escreva a mensagem'
     }
     
     setErrors(newErrors)
@@ -389,7 +397,7 @@ export const {{pascalName}}Form: React.FC<{{pascalName}}FormProps> = ({
       setFormData({ name: '', email: '', message: '' })
       setErrors({})
     } catch (error) {
-      console.error('Form submission failed:', error)
+      console.error('O envio do formulário falhou:', error)
     } finally {
       setLoading(false)
     }
@@ -411,42 +419,42 @@ export const {{pascalName}}Form: React.FC<{{pascalName}}FormProps> = ({
       onSubmit={handleSubmit}
       {...props}
     >
-      <h2>{{pascalName}} Form</h2>
+      <h2>{{pascalName}}</h2>
       
       <div className="{{kebabName}}-form__field">
-        <label htmlFor="{{kebabName}}-name">Name *</label>
+        <label htmlFor="{{kebabName}}-name">Nome *</label>
         <input
           id="{{kebabName}}-name"
           type="text"
           value={formData.name}
           onChange={handleChange('name')}
           className={errors.name ? 'error' : ''}
-          placeholder="Enter your name"
+          placeholder="Seu nome"
         />
         {errors.name && <span className="{{kebabName}}-form__error">{errors.name}</span>}
       </div>
 
       <div className="{{kebabName}}-form__field">
-        <label htmlFor="{{kebabName}}-email">Email *</label>
+        <label htmlFor="{{kebabName}}-email">E-mail *</label>
         <input
           id="{{kebabName}}-email"
           type="email"
           value={formData.email}
           onChange={handleChange('email')}
           className={errors.email ? 'error' : ''}
-          placeholder="Enter your email"
+          placeholder="Seu e-mail"
         />
         {errors.email && <span className="{{kebabName}}-form__error">{errors.email}</span>}
       </div>
 
       <div className="{{kebabName}}-form__field">
-        <label htmlFor="{{kebabName}}-message">Message *</label>
+        <label htmlFor="{{kebabName}}-message">Mensagem *</label>
         <textarea
           id="{{kebabName}}-message"
           value={formData.message}
           onChange={handleChange('message')}
           className={errors.message ? 'error' : ''}
-          placeholder="Enter your message"
+          placeholder="Sua mensagem"
           rows={4}
         />
         {errors.message && <span className="{{kebabName}}-form__error">{errors.message}</span>}
@@ -457,7 +465,7 @@ export const {{pascalName}}Form: React.FC<{{pascalName}}FormProps> = ({
         className="{{kebabName}}-form__submit"
         disabled={loading}
       >
-        {loading ? 'Submitting...' : 'Submit'}
+        {loading ? 'Enviando...' : 'Enviar'}
       </button>
     </form>
   )
@@ -574,80 +582,24 @@ export { default } from './{{pascalName}}Form'
   private getFullTemplate(): Template {
     return {
       name: 'full-component',
-      description: 'Complete component with tests and stories',
+      description: 'Componente com um teste',
       files: [
         ...this.getBasicTemplate().files,
         {
           path: 'app/client/src/components/{{pascalName}}/{{pascalName}}.test.tsx',
-          content: `import React from 'react'
-import { render, screen } from '@testing-library/react'
+          content: `import { expect, it } from 'bun:test'
+import { renderToString } from 'react-dom/server'
 import { {{pascalName}} } from './{{pascalName}}'
 
-describe('{{pascalName}}', () => {
-  it('renders without crashing', () => {
-    render(<{{pascalName}} />)
-    expect(screen.getByText('{{pascalName}} Component')).toBeInTheDocument()
-  })
-
-  it('applies custom className', () => {
-    const { container } = render(<{{pascalName}} className="custom-class" />)
-    expect(container.firstChild).toHaveClass('{{kebabName}}', 'custom-class')
-  })
-
-  it('renders children content', () => {
-    render(
-      <{{pascalName}}>
-        <p>Test content</p>
-      </{{pascalName}}>
-    )
-    expect(screen.getByText('Test content')).toBeInTheDocument()
-  })
+it('{{pascalName}} mostra o conteúdo e a className', () => {
+  const html = renderToString(
+    <{{pascalName}} className="custom-class">
+      <p>Conteúdo de teste</p>
+    </{{pascalName}}>,
+  )
+  expect(html).toContain('Conteúdo de teste')
+  expect(html).toContain('class="{{kebabName}} custom-class"')
 })
-`,
-        },
-        {
-          path: 'app/client/src/components/{{pascalName}}/{{pascalName}}.stories.tsx',
-          content: `import type { Meta, StoryObj } from '@storybook/react'
-import { {{pascalName}} } from './{{pascalName}}'
-
-const meta: Meta<typeof {{pascalName}}> = {
-  title: 'Components/{{pascalName}}',
-  component: {{pascalName}},
-  parameters: {
-    layout: 'centered',
-  },
-  tags: ['autodocs'],
-  argTypes: {
-    className: {
-      control: 'text',
-      description: 'Additional CSS classes'
-    }
-  },
-}
-
-export default meta
-type Story = StoryObj<typeof meta>
-
-export const Default: Story = {
-  args: {},
-}
-
-export const WithCustomClass: Story = {
-  args: {
-    className: 'custom-styling',
-  },
-}
-
-export const WithChildren: Story = {
-  args: {
-    children: (
-      <div>
-        <p>This is custom content inside the {{pascalName}} component.</p>
-        <button>Click me</button>
-      </div>
-    ),
-  },
-}
 `,
         },
       ],

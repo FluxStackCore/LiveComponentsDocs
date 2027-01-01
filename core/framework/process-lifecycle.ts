@@ -2,7 +2,9 @@
  * O processo em produção: erros que ninguém tratou e o desligamento a cada deploy.
  */
 import { describeError } from '@core/utils/describe-error'
+import { devTools } from '@core/utils/dev-tools'
 import { reportError } from '@core/server/monitoring'
+import { ready } from '@core/server/ready'
 import { logger } from '@core/utils/logger'
 
 export interface ProcessLifecycleOptions {
@@ -26,15 +28,18 @@ export function handleProcessLifecycle(options: ProcessLifecycleOptions): void {
   const shutdown = async (code: number): Promise<void> => {
     if (stopping) return
     stopping = true
+    ready.stopping()
     const deadline = setTimeout(() => {
-      logger.warn(`Shutdown took more than ${options.timeoutMs} ms, leaving ${options.pendingRequests()} request(s)`)
+      logger.warn(
+        `Desligar demorou mais de ${options.timeoutMs} ms: ${options.pendingRequests()} pedido(s) ficaram sem resposta`,
+      )
       process.exit(code)
     }, options.timeoutMs)
     try {
       options.stopAccepting()
       await options.stop(drained)
     } catch (error) {
-      logger.error(`Shutdown failed: ${describeError(error)}`)
+      logger.error(`Erro ao desligar: ${describeError(error)}`)
     }
     clearTimeout(deadline)
     process.exit(code)
@@ -43,14 +48,14 @@ export function handleProcessLifecycle(options: ProcessLifecycleOptions): void {
   for (const signal of ['SIGTERM', 'SIGINT'] as const) {
     process.on(signal, () => {
       if (stopping) process.exit(1) // segundo Ctrl+C: não quer esperar
-      logger.framework(`Received ${signal}, finishing the requests in progress`)
+      if (!devTools.current) logger.framework(`${signal} recebido: terminando os pedidos em andamento`)
       void shutdown(0)
     })
   }
 
   // Uma promessa esquecida estraga um pedido, não o servidor inteiro.
   process.on('unhandledRejection', (reason) => {
-    reportError(reason, { source: 'process', name: 'promise without await or catch' })
+    reportError(reason, { source: 'process', name: 'promise sem await nem catch' })
   })
   // Aqui o estado do processo é incerto: sai em ordem, e o Docker ou o supervisor liga outro.
   process.on('uncaughtException', (error) => {

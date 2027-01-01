@@ -3,6 +3,8 @@
  * Creates a type-safe API client with sensible defaults
  */
 
+// Para o projeto antigo cujo `main.tsx` ainda não importa este arquivo.
+import '../csrf-fetch'
 import { API_WRITE_EVENT } from '@core/utils/api-write-event'
 import { treaty, type Treaty } from '@elysiajs/eden'
 
@@ -73,7 +75,7 @@ function createDefaultGetAuthToken(tokenKey: string): () => string | null {
 function createDefaultOnUnauthorized(tokenKey: string): () => void {
   return () => {
     if (typeof window !== 'undefined') {
-      console.warn('🔒 Token expired')
+      console.warn('🔒 O token venceu')
       localStorage.removeItem(tokenKey)
     }
   }
@@ -167,7 +169,7 @@ export function getErrorMessage(error: unknown): string {
   // Eden Treaty error format
   if (error && typeof error === 'object' && 'value' in error) {
     const { value } = error as { value?: { message?: string; userMessage?: string; error?: string } }
-    return value?.userMessage || value?.message || value?.error || 'An error occurred'
+    return value?.userMessage || value?.message || value?.error || 'Aconteceu um erro'
   }
 
   // Standard Error
@@ -175,7 +177,7 @@ export function getErrorMessage(error: unknown): string {
     return error.message
   }
 
-  return 'An unexpected error occurred'
+  return 'Aconteceu um erro inesperado'
 }
 
 // Re-export treaty for advanced usage

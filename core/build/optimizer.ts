@@ -5,10 +5,7 @@ import type { OptimizationResult } from '../types/build'
 import { buildLogger } from '../utils/build-logger'
 
 export interface OptimizerConfig {
-  treeshake: boolean
   compress: boolean
-  removeUnusedCSS: boolean
-  optimizeImages: boolean
   bundleAnalysis: boolean
 }
 
@@ -20,7 +17,7 @@ export class Optimizer {
   }
 
   async optimize(buildPath: string): Promise<OptimizationResult> {
-    buildLogger.section('Build Optimization', '🔧')
+    buildLogger.section('Otimização do build', '🔧')
 
     const startTime = Date.now()
     const results: OptimizationResult = {
@@ -35,20 +32,12 @@ export class Optimizer {
     try {
       // Get original size
       results.originalSize = await this.calculateDirectorySize(buildPath)
-      buildLogger.step(`Original size: ${buildLogger.formatSize(results.originalSize)}`)
+      buildLogger.step(`Tamanho original: ${buildLogger.formatSize(results.originalSize)}`)
 
       // Apply optimizations (minification removed for compatibility)
 
       if (this.config.compress) {
         await this.compressAssets(buildPath, results)
-      }
-
-      if (this.config.removeUnusedCSS) {
-        await this.removeUnusedCSS(buildPath, results)
-      }
-
-      if (this.config.optimizeImages) {
-        await this.optimizeImages(buildPath, results)
       }
 
       if (this.config.bundleAnalysis) {
@@ -62,7 +51,7 @@ export class Optimizer {
 
       results.duration = Date.now() - startTime
 
-      buildLogger.success(`Optimization completed in ${buildLogger.formatDuration(results.duration)}`)
+      buildLogger.success(`Otimização concluída em ${buildLogger.formatDuration(results.duration)}`)
 
       // Create optimization summary table
       const optimizationData = results.optimizations.map((opt) => ({
@@ -74,9 +63,9 @@ export class Optimizer {
       if (optimizationData.length > 0) {
         buildLogger.table(
           [
-            { header: 'Optimization', key: 'type', width: 20, align: 'left', color: 'cyan' },
-            { header: 'Description', key: 'description', width: 35, align: 'left' },
-            { header: 'Size Saved', key: 'saved', width: 12, align: 'right', color: 'green' },
+            { header: 'Otimização', key: 'type', width: 20, align: 'left', color: 'cyan' },
+            { header: 'Descrição', key: 'description', width: 35, align: 'left' },
+            { header: 'Economia', key: 'saved', width: 12, align: 'right', color: 'green' },
           ],
           optimizationData,
         )
@@ -86,9 +75,9 @@ export class Optimizer {
     } catch (error) {
       results.success = false
       results.duration = Date.now() - startTime
-      results.error = error instanceof Error ? error.message : 'Unknown optimization error'
+      results.error = error instanceof Error ? error.message : 'Erro desconhecido na otimização'
 
-      buildLogger.error(`Optimization failed: ${results.error}`)
+      buildLogger.error(`A otimização falhou: ${results.error}`)
       return results
     }
   }
@@ -97,47 +86,25 @@ export class Optimizer {
 
   /** Só o que o navegador baixa. O servidor escolhe a versão a mandar (core/server/http/assets.ts). */
   private async compressAssets(buildPath: string, results: OptimizationResult): Promise<void> {
-    buildLogger.step('Compressing assets...')
+    buildLogger.step('Compactando os arquivos...')
     let files = 0
     let saved = 0
     // Páginas no servidor (o Vite escreve em app/client/dist) e SPA (na pasta do build).
     for (const dir of [join('app', 'client', 'dist', 'client'), join(buildPath, 'client')]) {
-      const result = compressFiles(dir)
+      const result = await compressFiles(dir)
       files += result.files
       saved += result.before - result.after
     }
-    buildLogger.success(`Compressed ${files} files (br, gzip)`)
+    buildLogger.success(`${files} arquivos compactados (br, gzip)`)
     results.optimizations.push({
       type: 'compression',
-      description: `${files} files smaller to download`,
+      description: `${files} arquivos menores para baixar`,
       sizeSaved: saved,
     })
   }
 
-  private async removeUnusedCSS(_buildPath: string, results: OptimizationResult): Promise<void> {
-    buildLogger.step('Analyzing CSS...')
-
-    // This is a placeholder - real implementation would use PurgeCSS or similar
-    results.optimizations.push({
-      type: 'css-purging',
-      description: 'CSS purging not implemented yet',
-      sizeSaved: 0,
-    })
-  }
-
-  private async optimizeImages(_buildPath: string, results: OptimizationResult): Promise<void> {
-    buildLogger.step('Optimizing images...')
-
-    // This is a placeholder - real implementation would use imagemin or similar
-    results.optimizations.push({
-      type: 'image-optimization',
-      description: 'Image optimization not implemented yet',
-      sizeSaved: 0,
-    })
-  }
-
   private async analyzeBundles(buildPath: string, results: OptimizationResult): Promise<void> {
-    buildLogger.step('Analyzing bundles...')
+    buildLogger.step('Analisando os pacotes...')
 
     const files = this.getFilesRecursively(buildPath)
     const jsFiles = files.filter((f) => extname(f) === '.js')
@@ -149,7 +116,7 @@ export class Optimizer {
 
     results.optimizations.push({
       type: 'bundle-analysis',
-      description: `Analyzed ${jsFiles.length} JS bundles (${(totalJSSize / 1024).toFixed(2)} KB total)`,
+      description: `${jsFiles.length} pacotes JS analisados (${(totalJSSize / 1024).toFixed(2)} KB no total)`,
       sizeSaved: 0,
     })
   }
@@ -189,35 +156,5 @@ export class Optimizer {
     }
 
     return files
-  }
-
-  async createOptimizationReport(result: OptimizationResult): Promise<string> {
-    const report = `
-# Build Optimization Report
-
-## Summary
-- **Status**: ${result.success ? '✅ Success' : '❌ Failed'}
-- **Duration**: ${result.duration}ms
-- **Original Size**: ${(result.originalSize / 1024).toFixed(2)} KB
-- **Optimized Size**: ${(result.optimizedSize / 1024).toFixed(2)} KB
-- **Size Reduction**: ${result.compressionRatio.toFixed(2)}%
-
-## Optimizations Applied
-
-${result.optimizations
-  .map(
-    (opt) =>
-      `### ${opt.type.charAt(0).toUpperCase() + opt.type.slice(1)}
-- ${opt.description}
-- Size Saved: ${(opt.sizeSaved / 1024).toFixed(2)} KB`,
-  )
-  .join('\n\n')}
-
-${result.error ? `## Error\n${result.error}` : ''}
-
-Generated at: ${new Date().toISOString()}
-`
-
-    return report.trim()
   }
 }

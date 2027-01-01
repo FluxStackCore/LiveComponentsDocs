@@ -1,0 +1,40 @@
+# Instalado e montado dentro da imagem
+**/node_modules/
+**/dist/
+**/.vite/
+.cache/
+
+# Segredos entram ao rodar, nunca na imagem
+.env
+.env.*
+!.env.example
+
+# Dados desta máquina: na imagem, ficam em volumes
+data/
+uploads/
+logs/
+*.log
+
+# Não fazem falta para montar
+.git/
+.github/
+.vscode/
+.idea/
+.claude/
+coverage/
+tmp/
+temp/
+**/__tests__/
+**/*.test.ts
+**/*.test.tsx
+**/*.spec.ts
+**/*.spec.tsx
+playwright-report/
+test-results/
+/*.md
+!README.md
+.DS_Store
+Thumbs.db
+package-lock.json
+yarn.lock
+pnpm-lock.yaml

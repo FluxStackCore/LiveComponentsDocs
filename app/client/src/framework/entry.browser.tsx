@@ -4,20 +4,26 @@
 //  2. Ligar o roteador (./router.ts): busca o .rsc da rota e re-renderiza só o
 //     conteúdo, mantendo o processo client vivo.
 // A conexão Live não passa por aqui: só as páginas que a usam a carregam (./LiveConnection.tsx).
+import '@core/client/csrf-fetch' // primeiro: ver o arquivo
 import { createFromFetch, createFromReadableStream, setServerCallback } from '@vitejs/plugin-rsc/browser'
 import { hydrateRoot } from 'react-dom/client'
 import { startTransition, useLayoutEffect, useState } from 'react'
-import { NEARBY_HEADER, REDIRECT_HEADER } from '@core/utils/rsc-action'
+import { NEARBY_HEADER, PARTS_HEADER, REDIRECT_HEADER } from '@core/utils/rsc-action'
 import { API_WRITE_EVENT } from '@core/utils/api-write-event'
-import { callAction, offerReload, pageCacheMode } from './call-action'
+import { SearchContext } from './address'
+import { callAction, dataChanged, offerReload, pageCacheMode } from './call-action'
 import type { OpenPage } from './nearby'
-import { readEmbeddedPayload, type RscPayload } from './payload'
-import { createRouter, type Loaded } from './router'
-import { isOutdated, mayReload } from './version'
+import { readEmbeddedParts, readEmbeddedPayload, type RscPayload } from './payload'
+import { showNotice } from './notice'
+import { createRouter, NoAnswer, type Loaded, type PageParts } from './router'
+import { UPDATED } from './new-version'
+import { isOutdated, mayReload, reloadWhenOutdated } from './version'
 import { onLoginChange } from '../lib/login-cookie'
 
 interface View {
   payload: RscPayload
+  /** Ausente na página que veio no HTML, que é igual para todos. */
+  search?: string
   onCommit?: () => void
 }
 
@@ -56,12 +62,15 @@ function Screen({ initial }: { initial: RscPayload }) {
     view.onCommit?.()
     announcePage()
   }, [view])
-  return view.payload.root
+  return <SearchContext.Provider value={view.search}>{view.payload.root}</SearchContext.Provider>
 }
 
 /** Busca uma página no servidor. Rejeita se a resposta não for uma. */
 async function load(rscUrl: string, signal?: AbortSignal): Promise<Loaded> {
-  return readPage(rscUrl, await fetch(rscUrl, { signal, cache: pageCacheMode() }))
+  const response = await fetch(rscUrl, { signal, cache: pageCacheMode() }).catch((cause: unknown) => {
+    throw new NoAnswer('Sem resposta do servidor', { cause })
+  })
+  return readPage(rscUrl, response)
 }
 
 async function loadAhead(rscUrl: string): Promise<Loaded> {
@@ -90,7 +99,19 @@ async function readPage(rscUrl: string, response: Response): Promise<Loaded> {
   return { payload: await createFromFetch<RscPayload>(Promise.resolve(response)) }
 }
 
+/** As partes pessoais: as que vieram no fim do HTML ou, se ele não trouxe nenhuma, as que o servidor montar agora. */
+async function loadParts(partsUrl: string, embedded: boolean): Promise<PageParts> {
+  const sent = embedded ? await readEmbeddedParts() : null
+  if (sent) return createFromReadableStream<PageParts>(sent)
+  const response = await fetch(partsUrl, { headers: { [PARTS_HEADER]: '1' }, cache: 'no-store' })
+  if (!response.ok || !response.headers.get('content-type')?.startsWith('text/x-component')) {
+    throw new Error(`Resposta inesperada de ${partsUrl}: ${response.status}`)
+  }
+  return createFromFetch<PageParts>(Promise.resolve(response))
+}
+
 async function main() {
+  reloadWhenOutdated()
   const initial = await createFromReadableStream<RscPayload>(readEmbeddedPayload())
 
   // Antes de hidratar: um redirect() tardio já pode precisar dele.
@@ -98,14 +119,23 @@ async function main() {
     load,
     loadAhead,
     loadCopy,
+    loadParts,
     initial,
-    onOutdated: () => void offerReload('O site foi atualizado. Recarregue para ver a página nova.'),
-    show: (payload, onCommit, now) => showView({ payload, onCommit }, now),
+    onForget: dataChanged,
+    onOutdated: () => void offerReload(UPDATED),
+    onNoAnswer: async () => {
+      const again = await showNotice('Sem conexão: a página não foi atualizada.', 'Tentar de novo')
+      if (again) window.__rscRouter?.refresh()
+    },
+    show: (payload, search, onCommit, now) => showView({ payload, search, onCommit }, now),
   })
 
   setServerCallback(callAction)
   onLoginChange(() => window.__rscRouter?.loginChanged())
-  window.addEventListener(API_WRITE_EVENT, () => window.__rscRouter?.forget())
+  window.addEventListener(API_WRITE_EVENT, () => {
+    window.__rscRouter?.forget()
+    window.__rscRouter?.renewParts() // o carrinho, o nome: o que a gravação mudou pode estar numa parte pessoal
+  })
 
   hydrateRoot(document, <Screen initial={initial} />, {
     formState: initial.formState ?? null,

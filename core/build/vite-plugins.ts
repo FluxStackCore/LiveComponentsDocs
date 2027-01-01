@@ -7,16 +7,20 @@
  */
 
 import type { Plugin, PluginOption } from 'vite'
-import { dirname, relative, resolve } from 'path'
+import { existsSync, readFileSync } from 'fs'
+import { basename, dirname, parse, relative, resolve } from 'path'
 import tsconfigPaths from 'vite-tsconfig-paths'
 import { liveStripPlugin } from '@fluxstack/live/build'
 import { env } from '@fluxstack/config'
-import { boundaryPlugin } from './boundary-plugin'
+import { boundaryPlugin, hasDirective } from './boundary-plugin'
+import { checkExportsPlugin } from '../dev/check-exports'
+import { clientPackagesPlugin } from '../dev/client-packages'
+import { lightIconsPlugin } from '../dev/light-icons'
+import { devErrorsPlugin } from '../dev/vite-plugin'
 import { imagePlugin } from './image-plugin'
 import { saveHashedList } from '../server/http/assets'
 
 const PROJECT_ROOT = resolve(import.meta.dirname, '..', '..')
-const isDevelopment = env.get('NODE_ENV', 'development') === 'development'
 
 /**
  * FLUXSTACK_PAGES_DIR: usa outra pasta de páginas (terminada em `pages`) no lugar
@@ -26,6 +30,8 @@ function pagesDirPlugin(dir: string): Plugin {
   return {
     name: 'fluxstack:pages-dir',
     enforce: 'pre',
+    // Fora de app/client o Vite só vigia os arquivos que já leu, e uma página nova não apareceria.
+    configureServer: ({ watcher }) => void watcher.add(resolve(dir)),
     transform(code, id) {
       const file = id.split('?')[0] ?? id
       if (!file.endsWith('/framework/routes.ts')) return null
@@ -34,6 +40,22 @@ function pagesDirPlugin(dir: string): Plugin {
         .replace("'../pages/**", `'${from}/**`)
         .replace("'../messages/", `'${from.replace(/pages$/, 'messages')}/`)
       return { code: replaced, map: null }
+    },
+  }
+}
+
+/**
+ * Dá a cada página do servidor um `PageStyles` com o CSS dela, que `framework/routes.ts` desenha junto. O plugin de RSC faz
+ * isso sozinho só para componente com nome num arquivo que importa CSS direto: `export default () => ...` ficava sem.
+ */
+function pageStylesPlugin(): Plugin {
+  return {
+    name: 'fluxstack:page-styles',
+    enforce: 'pre',
+    applyToEnvironment: (environment) => environment.name === 'rsc',
+    transform(code, id) {
+      if (!/[\\/]pages[\\/][^?]*\.tsx$/.test(id) || hasDirective(code, 'client')) return null
+      return { code: `${code}\nexport const PageStyles = () => import.meta.viteRsc.loadCss()\n`, map: null }
     },
   }
 }
@@ -50,6 +72,19 @@ function pageFilesPlugin(): Plugin {
         setTimeout(() => environments.client.hot.send({ type: 'custom', event: 'rsc:update', data: { file } }), 100)
       }
       watcher.on('add', notify).on('unlink', notify)
+      // Importado antes de existir: quem o importa guardou o erro, e só tentaria de novo ao ser salvo.
+      watcher.on('add', (added) => {
+        const { dir, name } = parse(added)
+        const wanted = name === 'index' ? basename(dir) : name
+        const imports = new RegExp(
+          `(?:from|import)\\s*\\(?\\s*['"][^'"]*/${wanted.replace(/\W/g, '\\$&')}(?:/index)?(?:\\.\\w+)?['"]`,
+        )
+        const { moduleGraph } = environments.rsc ?? environments.client
+        for (const file of moduleGraph.fileToModulesMap.keys()) {
+          if (file.includes('/node_modules/') || !/\.[jt]sx?$/.test(file) || !existsSync(file)) continue
+          if (imports.test(readFileSync(file, 'utf8'))) watcher.emit('change', file)
+        }
+      })
     },
   }
 }
@@ -71,7 +106,12 @@ export function fluxstackVitePlugins(): PluginOption[] {
   const pagesDir = env.get('FLUXSTACK_PAGES_DIR', '')
   return [
     pagesDir !== '' && pagesDirPlugin(pagesDir),
+    pageStylesPlugin(),
     pageFilesPlugin(),
+    devErrorsPlugin(),
+    checkExportsPlugin(PROJECT_ROOT),
+    lightIconsPlugin(PROJECT_ROOT),
+    clientPackagesPlugin(PROJECT_ROOT),
     // Antes do liveStripPlugin: aqui os Live Components já chegam como stub.
     boundaryPlugin(PROJECT_ROOT),
     imagePlugin(PROJECT_ROOT),
@@ -80,15 +120,5 @@ export function fluxstackVitePlugins(): PluginOption[] {
     tsconfigPaths({
       projects: [resolve(PROJECT_ROOT, 'tsconfig.json')],
     }),
-    // Only run type checker in development (saves ~5+ minutes in Docker builds).
-    // Import dinâmico: o servidor empacota este arquivo, e o checker importa
-    // linters opcionais (stylelint, biome...) que não estão instalados.
-    isDevelopment &&
-      import('vite-plugin-checker').then(({ default: checker }) =>
-        checker({
-          typescript: true,
-          overlay: true,
-        }),
-      ),
   ]
 }

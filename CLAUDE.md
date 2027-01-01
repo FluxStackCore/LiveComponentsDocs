@@ -1,43 +1,54 @@
-# livecomponentsdocs — contexto para IAs
+# Documentação do FluxStack — contexto para IAs
 
-Projeto criado com FluxStack v1.25.0. Modo de renderização: SPA (`RSC_ENABLED=false`) — Vite + React Router, sem render no servidor.
+Este é o site da documentação. O texto fica em `conteudo/`, e como mudá-lo está no `README.md`: leia antes de mexer. Todo código mostrado é testado com `scripts/testar-exemplos.ts`, e `bun test` confere links, menu e demonstrações. O site não tem contas: as rotas e as telas de login do modelo ficaram de fora.
+
+Projeto criado com FluxStack v1.26.0. Modo de renderização: RSC/SSR (`RSC_ENABLED=true`, padrão) — páginas são React Server Components.
 
 ## Stack
 - **Runtime:** Bun (>= 1.2)
 - **Backend:** Elysia (HTTP + WebSocket), Swagger em `/swagger`
 - **Frontend:** React 19 + Vite + Tailwind CSS 4; RSC via `@vitejs/plugin-rsc`
 - **Type safety:** Eden Treaty (tipos do server inferidos no client)
-- **Realtime:** Live Components (`@fluxstack/live ^0.12.2`) — WebSocket ou SSE, msgpack
+- **Realtime:** Live Components (`@fluxstack/live ^0.13.0`) — SSE, HTTP ou WebSocket
 
 ## Comandos
 ```bash
 bun run dev            # full-stack em http://localhost:3000
 bun run dev:backend    # só backend
-bun run dev:frontend   # só frontend (Vite)
+bun run dev:frontend   # só frontend (Vite); só no modo SPA
 bun run build          # build de produção (dist/); falha com erro de tipo
 bun run start          # roda o build (NODE_ENV=production)
 bun test               # testes (tests/), no Bun: bun:sqlite e os demais módulos dele funcionam
 bunx tsc --noEmit      # type check
-bun run make:component # scaffold de Live Component
+bun run make:live Nome # cria um Live Component: classe no servidor e tela
 ```
 
 ## Onde fica cada coisa
 | O quê | Onde |
 |---|---|
 | Páginas (roteamento por arquivo, RSC) | `app/client/src/pages/` — `index.tsx` → `/`, `sobre.tsx` → `/sobre`, `[slug].tsx` → `/:slug`, `(grupo)/x.tsx` → `/x` |
+| Cabeçalho, rodapé, atributos do `<html>` | `app/client/src/pages/_layout.tsx` (`export const document`) e `components/SiteHeader.tsx`; não edite `framework/` para isso |
 | Telas especiais por pasta | `_layout.tsx`, `_loading.tsx`, `_error.tsx` (client), `_not-found.tsx`; `notFound()`/`redirect()` em `framework/control-flow` |
-| Título e SEO da página | `export const metadata: Metadata = { title, description, canonical, openGraph, robots }`, ou função dos params; tipo em `framework/routes`. `/sitemap.xml` e `/robots.txt` são automáticos; defina `APP_URL` |
+| Título e SEO da página | `export const metadata: Metadata = { title, description, canonical, openGraph, robots }`, ou função dos params; tipo em `framework/routes`. O que é do site todo (`title: { template: '%s | Site', default }`, `openGraph`, `icons`, `manifest`, `themeColor`) vai na `metadata` de `pages/_layout.tsx`. `/sitemap.xml` e `/robots.txt` são automáticos; defina `APP_URL` |
 | Site em vários idiomas | `app/client/src/messages/index.ts` com `createI18n` de `framework/i18n`: `/sobre` e `/en/sobre`, `getT('grupo')('chave')`, links com `href('/sobre')`; tela client recebe `t.texts` por prop e usa `createT`. Exemplo no topo de `framework/i18n.tsx` |
 | Página para quem está logado | `export const cache = false` e `currentUser()`/`pageRequest()` de `@server/page`; sem a linha, a página é igual para todos e `currentUser()` lança |
+| Parte de cada pessoa numa página guardada | `const Cart = personal('cart', async (props) => ...)` de `framework/personal`, usada como `<Cart fallback={<a href="/carrinho">Carrinho</a>} />`: só ali dentro `currentUser()` e `pageRequest()` funcionam; a página continua igual para todos e em cache. Props só de dados simples; o `fallback` é o que aparece sem JavaScript |
+| Cache de página | `export const cache = { tags: ['posts'] }` (ou `{ revalidate: 60 }`): a cópia serve a todos, inclusive a quem está logado; ao gravar o dado, `await revalidateTag('posts')` de `@server/cache`. Um Live Component ouve a mesma tag com `onRevalidate`. Exemplo em `pages/blog/` |
 | Imagens | `import capa from './capa.jpg?image'` e `<Image src={capa} alt="..." />`, de `framework/Image`; `bun add -d sharp` para gerar tamanhos menores no build |
+| Scripts de terceiros (analytics, chat) | `<Script src>` ou `<Script id>{codigo}</Script>` de `framework/Script`; um `<script>` com código só roda na primeira visita |
 | Server Actions | arquivo `actions.ts` com `'use server'` ao lado da página; exemplos em `pages/blog/` e `pages/entrar/` |
+| Links e endereço | `RscLink` (`replace`, `scroll={false}`) de `framework/RscLink`; em tela client, `usePathname()`, `useParams()`, `useSearchParams()`, `useNavigating()` e `useLinkStatus()` de `framework/address`, `navigate()` de `framework/navigation`. Link para página que não existe é erro de tipo; o que só se conhece ao rodar: `endereco as Href`, de `@core/utils/href` |
+| Redirecionar, levar ao login, cabeçalhos | `app/server/proxy.ts` com `defineProxy` de `@core/server/proxy`, e `.use(proxy)` em `app/server/index.ts`. Não é a permissão: ela se confere na página, na Server Action, na rota e no Live Component |
 | Infra de RSC (entries, rotas, navegação) | `app/client/src/framework/` |
 | Componentes client de Live | `app/client/src/live/` (`'use client'`, usam `Live.use()`) |
 | Live Components (server) | `app/server/live/` — salas tipadas em `app/server/live/rooms/` |
 | Rotas REST (Elysia) | `app/server/routes/`; entrada do server em `app/server/index.ts` |
 | Trabalho em segundo plano | `after()` (depois da resposta; uma queda perde) e `defineJob()` (fila, novas tentativas, `every: '0 3 * * *'`) de `@server/background`. Cada tarefa num arquivo de `app/server/jobs/`, exportado no `index.ts` |
+| Publicar | `Dockerfile` na raiz monta a partir do Git; o de `dist/`, a partir do build. Volumes em `/app/data` e `/app/uploads`. O guia por plataforma está no topo do primeiro |
+| Saber se pode receber visitas | `/api/ready`: registre com `ready.check(nome, fn)` de `@server/ready` o que o site não pode ficar sem. `/api/health` só diz que o processo está vivo |
 | Acompanhar em produção | `/api/metrics` (Prometheus) e `/api/jobs` com `MONITORING_TOKEN`; `LOG_FORMAT=json`; `onError()` de `@core/server/monitoring` manda os erros a um serviço |
 | Auth (Guard + Provider) | `app/server/auth/` |
+| "Esqueci a senha" e confirmar e-mail | `app/server/auth/mail.ts`: escreva o `mailer` e defina `APP_URL`; em dev o link sai no terminal. Funções em `@server/auth/action`: `requestPasswordReset`, `resetPassword`, `requestEmailVerification`, `verifyEmail`, `changeOwnPassword`, `checkPassword`. Cadastro fechado: `AUTH_REGISTRATION=closed`; exemplo em `pages/entrar/` |
 | Contas e sessões | na memória, somem ao reiniciar; para guardar, `initAuth({ provider, sessionStore })` em `app/server/index.ts` |
 | Configuração declarativa | `config/` (+ `config/system/`) lida do `.env` |
 | Framework (não edite) | `core/` |
@@ -50,6 +61,7 @@ bun run make:component # scaffold de Live Component
 - Client component não importa valor de `app/server/`, `config/` nem de `bun:*`/`node:*`: o build recusa. Use `import type`, props, a API ou uma Server Action. Exceção: Live Components.
 
 ## Server Actions
+Num teste: `runAction(acao, { user: { email }, args: [...] })`, de `@server/testing` (exemplo em `tests/blog.test.ts`).
 ```ts
 'use server'
 import { parseInput, t } from '@server/action'      // também: actionRequest() (cookies, IP)
@@ -75,7 +87,8 @@ export async function rename(_state: { error?: string }, form: FormData) {
 export class Counter extends LiveComponent<{ count: number }> {
   static componentName = 'Counter'
   static defaultState = { count: 0 }
-  static publicActions = ['increment'] as const
+  static publicActions = ['increment'] as const // só o que está aqui pode ser chamado pelo client
+  static updatableFields = [] as const // campos que o client grava ($field, $set, initialState): nenhum
   increment() { this.state.count++ }
 }
 // client: const counter = Live.use(Counter); counter.$state.count; counter.increment()
@@ -83,7 +96,12 @@ export class Counter extends LiveComponent<{ count: number }> {
 - Quem entrou no site está em `this.$auth.session` (`id`, `name`, `roles`); proteja com `static auth = { required: true }` ou `{ roles: ['admin'] }`.
   Mudou papel, nome ou senha de alguém? `await accountChanged(userId)` (`@server/auth/live`) atualiza as telas abertas.
 - `this.state` sincroniza com o client; `this.$private` nunca sai do server; `this.$auth` é read-only.
-- Só métodos listados em `publicActions` podem ser chamados pelo client.
+- Só métodos listados em `publicActions` podem ser chamados pelo client, e ele só grava os campos de `updatableFields`. Sem a lista, não grava nenhum.
+  `static mountFields = ['username'] as const` aceita um campo só no `initialState` do `Live.use`.
+- Lista cujos itens têm `id` único: reatribua (`this.state.items = [...this.state.items, item]`) e só o item que mudou vai para o navegador.
+- `static stateVersion = 2`: suba o número quando um campo do estado mudar de tipo ou de sentido; as telas abertas recomeçam do `defaultState`.
+- `await liveState(Componente)`, de `@server/page`: o primeiro HTML da página traz o estado atual de um componente `singleton`.
+- Teste sem navegador: `testLive({ components: [Counter] })`, de `@fluxstack/live-client/testing`, liga um servidor de verdade na memória (`live.connect()`, `client.mount(Counter)`, `await counter.call('increment')`).
 
 ## Transporte do Live
 - `VITE_LIVE_TRANSPORT` (client), definido em `app/client/src/framework/liveTransport.ts`:
@@ -94,7 +112,7 @@ export class Counter extends LiveComponent<{ count: number }> {
   WebSocket sempre ativo em `/api/live/ws`.
 
 ## Segurança (já configurada)
-- Produção (`NODE_ENV=production`) exige `JWT_SECRET` e `APP_SESSION_SECRET` no `.env` — o boot falha sem eles.
+- Nenhum segredo é obrigatório para ligar em produção. Defina `LIVE_STATE_SECRET` (`openssl rand -hex 32`): sem ele, o estado guardado das telas Live abertas se perde a cada deploy.
 - `DevAuthProvider` (tokens de demo) nunca é registrado em produção; em dev, `DEV_AUTH_ENABLED=false` desliga.
 - CSRF (double-submit) via `@fluxstack/plugin-csrf-protection`. Atrás de um proxy seu, com HTTPS, use `TRUST_PROXY=true`.
 
@@ -109,5 +127,7 @@ bun run cli upgrade              # atualiza num branch novo e roda tipos, testes
 - `dev` e `build` avisam, uma vez por dia, de falha de segurança conhecida nas dependências. Só nome e versão do que veio do npm público saem da máquina; `SECURITY_CHECK=false` desliga.
 
 ## Documentação
+- Tutorial, do zero ao deploy: https://github.com/FluxStackCore/FluxStack/blob/main/LLMD/guides/tutorial.md
+- Guias por assunto (páginas, cache, Server Actions, banco, tarefas, publicação): https://github.com/FluxStackCore/FluxStack/blob/main/LLMD/INDEX.md
 - Live Components (API completa, transportes, auth): https://github.com/FluxStackCore/fluxstack-live/tree/main/specs
 - Framework FluxStack (backend, RSC, plugins): https://github.com/FluxStackCore/FluxStack/blob/main/specs/README.md

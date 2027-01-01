@@ -25,7 +25,7 @@ export interface JobOptions<Payload> {
   single?: boolean
   /** Repete sozinha: cron, na hora do servidor. `'0 3 * * *'` é todo dia às 3h. */
   every?: string
-  /** Segundos até ser dada como presa. Padrão 600. */
+  /** Segundos até ser dada como presa. Padrão 600; até 2.147.483 (24 dias). */
   timeout?: number
 }
 
@@ -40,7 +40,7 @@ export interface Job<Payload> {
   readonly name: string
   /** Guarda a tarefa e devolve o id. O conteúdo vira JSON: mande ids, não objetos inteiros nem senhas. */
   enqueue(
-    ...args: Payload extends undefined
+    ...args: [Payload] extends [undefined]
       ? [payload?: undefined, options?: EnqueueOptions]
       : [payload: Payload, options?: EnqueueOptions]
   ): Promise<number>
@@ -66,6 +66,8 @@ const LEASE_MS = 30_000
 const MAX_SLEEP_MS = 60_000
 /** Há tarefa vencida que não se pode pegar (`single` rodando em outro processo) ou o banco falhou. */
 const RETRY_SLEEP_MS = 5000
+/** O máximo do setTimeout: acima dele, dispararia na hora. */
+const MAX_TIMEOUT_S = 2_147_483
 const MAX_RETRY_WAIT_S = 3600
 /** Depois do aviso do desligamento, quanto espera antes de devolver a tarefa à fila. */
 const LAST_CALL_MS = 500
@@ -81,6 +83,7 @@ export class JobRunner {
   private renewal: ReturnType<typeof setInterval> | undefined
   private filling = false
   private again = false
+  private warned = false
 
   constructor(private readonly options: { concurrency: number; retrySeconds: number }) {}
 
@@ -94,6 +97,11 @@ export class JobRunner {
     const { name, run, attempts = 5, single = false, every, timeout = 600 } = options
     if (!name) throw new Error('defineJob: falta o nome')
     if (every !== undefined) nextRun(every, new Date())
+    if (!(timeout > 0 && timeout <= MAX_TIMEOUT_S)) {
+      throw new Error(
+        `defineJob ${name}: \`timeout\` vai até ${MAX_TIMEOUT_S} segundos (24 dias), e recebeu ${timeout}`,
+      )
+    }
     if (!this.definitions.has(name)) {
       this.definitions.set(name, { run: run as Definition['run'], attempts, single, every, timeout })
       if (this.state === 'on') void this.schedule(name)
@@ -104,8 +112,10 @@ export class JobRunner {
         const runAt = at?.getTime() ?? Date.now() + delay * 1000
         // No banco ela viraria uma tarefa sem hora, que nunca roda e não aparece entre as que falharam.
         if (!Number.isFinite(runAt)) throw new Error(`Tarefa ${name}: \`at\` ou \`delay\` inválido`)
+        this.warnVolatile(name)
         // Até o `add` sem nenhum `await`: dentro de uma transação do SQLite, a tarefa entra junto com os dados.
-        const id = this.store.add(name, JSON.stringify(payload ?? null), runAt)
+        const id = await this.store.add(name, JSON.stringify(payload ?? null), runAt)
+        // Só agora: num banco em rede, quem olhasse a fila antes de a gravação chegar dormiria até a próxima volta.
         this.wake()
         return id
       },
@@ -116,11 +126,6 @@ export class JobRunner {
     if (this.state === 'on') return
     this.state = 'on'
     if (this.definitions.size === 0) return
-    if (!this.store.durable) {
-      serverLog.warn(
-        `Tarefas (${[...this.definitions.keys()].join(', ')}) guardadas só na memória: as que estiverem na fila se perdem quando o servidor reinicia. Para guardar no SQLite: jobs.use(new SqliteJobStore()).`,
-      )
-    }
     for (const name of this.definitions.keys()) void this.schedule(name)
   }
 
@@ -158,6 +163,15 @@ export class JobRunner {
     return this.store.counts(Date.now())
   }
 
+  /** Na primeira tarefa, e não ao ligar: o framework traz as dele, e nem todo site as usa. */
+  private warnVolatile(name: string): void {
+    if (this.store.durable || this.warned || this.state !== 'on') return
+    this.warned = true
+    serverLog.warn(
+      `Tarefa ${name} guardada só na memória: as que estiverem na fila se perdem quando o servidor reinicia. Para guardar no SQLite: jobs.use(new SqliteJobStore()).`,
+    )
+  }
+
   private async schedule(name: string): Promise<void> {
     const every = this.definitions.get(name)?.every ?? null
     try {
@@ -191,26 +205,29 @@ export class JobRunner {
         this.again = false
         // Se o processo ficou travado, as entregas em andamento venceram: renova antes de olhar a fila.
         await this.renew()
+        let looked = Date.now()
         while (this.state === 'on' && this.running.size < this.options.concurrency) {
-          const job = await this.claim()
+          looked = Date.now()
+          const job = await this.claim(looked)
           if (!job) break
           this.launch(job)
         }
         const next = await this.store.nextAt([...this.definitions.keys()])
-        wait = next === null ? MAX_SLEEP_MS : next - Date.now()
+        // Já vencida ao olhar, e ninguém a pegou: não pode rodar agora. Vencida só depois disso, roda já.
+        if (next === null) wait = MAX_SLEEP_MS
+        else wait = next <= looked ? RETRY_SLEEP_MS : next - Date.now()
       } while (this.again)
     } catch (error) {
       reportError(error, { source: 'job' })
     }
     this.filling = false
     // Cheio: quem terminar acorda a fila.
-    if (this.running.size < this.options.concurrency) this.sleepFor(wait > 0 ? wait : RETRY_SLEEP_MS)
+    if (this.running.size < this.options.concurrency) this.sleepFor(wait)
   }
 
-  private claim(): Promise<ClaimedJob | null> {
+  private claim(now: number): Promise<ClaimedJob | null> {
     const names = [...this.definitions.keys()]
     const singles = names.filter((name) => this.definitions.get(name)?.single)
-    const now = Date.now()
     return this.store.claim({ names, singles, now, until: now + LEASE_MS })
   }
 

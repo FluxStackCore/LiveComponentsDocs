@@ -3,9 +3,12 @@
  * Actions passam pelas mesmas regras (inclusive o limite de tentativas).
  */
 import { authConfig } from '@config/system/auth.config'
-import type { Authenticatable, Guard, RequestContext } from './contracts'
+import { limitAddress } from '@core/utils/client-ip'
+import type { Authenticatable, Guard, RequestContext, UserProvider } from './contracts'
+import { isEmailReserved } from './emailUndo'
 import { AuthServerError, AuthValidationError } from './errors'
 import { getAuthManager, getRateLimiter } from './index'
+import { enter, isKnownDevice, rememberDevice, rememberVisitor } from './knownDevice'
 
 export type LoginResult =
   | { ok: true; user: Authenticatable; guard: Guard }
@@ -14,14 +17,14 @@ export type LoginResult =
 
 export type RegisterResult =
   | { ok: true; user: Authenticatable; guard: Guard }
-  /** Sem `retryAfter`: o e-mail está em uso. */
-  | { ok: false; retryAfter?: number }
+  /** `closed`: o site não aceita cadastros (AUTH_REGISTRATION). Sem ele nem `retryAfter`: o e-mail está em uso. */
+  | { ok: false; retryAfter?: number; closed?: true }
 
 /**
  * Maior texto aceito, aqui, nas rotas e nas Server Actions. Sem isso, um e-mail de megabytes ficaria
  * na memória do limitador a cada tentativa de login.
  */
-export const ACCOUNT_LIMITS = { name: 80, email: 200, password: 72 } as const
+export const ACCOUNT_LIMITS = { name: 80, email: 200, password: 72, passwordMin: 6 } as const
 
 /** Tentativas de cadastro aceitas para cada conta que o endereço pode criar. */
 const ATTEMPTS_PER_REGISTRATION = 10
@@ -29,7 +32,46 @@ const ATTEMPTS_PER_REGISTRATION = 10
 const tooLong = (data: { name?: string; email: string; password: string }) =>
   (['name', 'email', 'password'] as const).find((field) => (data[field]?.length ?? 0) > ACCOUNT_LIMITS[field])
 
-const normalizeEmail = (email: string) => email.trim().toLowerCase()
+export const normalizeEmail = (email: string) => email.trim().toLowerCase()
+
+/** Onde estão as contas do guard, ou do padrão. */
+export function accountsProvider(guardName?: string): UserProvider {
+  const authManager = getAuthManager()
+  const { guards, defaults } = authManager.getConfig()
+  const provider = authManager.getProvider(guards[guardName ?? defaults.guard]?.provider ?? defaults.provider)
+  if (!provider) throw new AuthServerError('Não há provider de contas configurado')
+  return provider
+}
+
+/** O mesmo, para mudar uma conta. Um provider feito antes da 1.26 pode não saber. */
+export function accountUpdater() {
+  const provider = accountsProvider()
+  if (canUpdateAccounts(provider)) return provider
+  throw new AuthServerError('O provider de contas não tem `updateAccount`: ver UserProvider, em auth/contracts.ts')
+}
+
+export const canUpdateAccounts = (
+  provider: UserProvider,
+): provider is UserProvider & Required<Pick<UserProvider, 'updateAccount'>> => provider.updateAccount !== undefined
+
+export function assertNewPassword(password: string): void {
+  const { password: max, passwordMin: min } = ACCOUNT_LIMITS
+  if (password.length >= min && password.length <= max) return
+  throw new AuthValidationError(`password: de ${min} a ${max} caracteres`, 'password')
+}
+
+const DAY = 86_400
+const accountKey = (email: string) => `login-account|${email}`
+
+/** A pessoa provou que a conta é dela: o que os outros erraram nela não conta mais, e este navegador fica conhecido. */
+export async function welcomeOwner(context: RequestContext, user: Authenticatable): Promise<void> {
+  const email = user.toJSON().email ?? ''
+  await Promise.all([
+    getRateLimiter().clear(accountKey(email)),
+    getRateLimiter().clear(`${email}|${limitAddress(context.ip)}`),
+    rememberDevice(context, user),
+  ])
+}
 
 export async function attemptLogin(
   credentials: { email: string; password: string },
@@ -37,19 +79,30 @@ export async function attemptLogin(
   guardName?: string,
 ): Promise<LoginResult> {
   if (tooLong(credentials)) return { ok: false }
-  const { maxAttempts, decaySeconds } = authConfig.rateLimit
+  const { maxAttempts, decaySeconds, failuresPerHour, failuresPerAccount } = authConfig.rateLimit
   const rateLimiter = getRateLimiter()
   const email = normalizeEmail(credentials.email)
-  const throttleKey = `${email}|${context.ip}`
+  const address = limitAddress(context.ip)
+  const refuse = async (key: string) => ({ ok: false as const, retryAfter: await rateLimiter.availableIn(key) })
+  const throttleKey = `${email}|${address}`
   // Conta antes de conferir a senha: contando depois, tentativas simultâneas passariam todas.
-  if ((await rateLimiter.hit(throttleKey, decaySeconds)) > maxAttempts) {
-    return { ok: false, retryAfter: await rateLimiter.availableIn(throttleKey) }
-  }
-
+  if ((await rateLimiter.hit(throttleKey, decaySeconds)) > maxAttempts) return refuse(throttleKey)
   const guard = getAuthManager().freshGuard(guardName, context)
+  // Os dois tetos que um estranho pode gastar: o do endereço, que várias pessoas dividem, e o da conta, somando todos os
+  // endereços. A dona passa pelo navegador que já usou, ou por "esqueci a senha".
+  const stranger = !(await isKnownDevice(context, accountsProvider(guardName), email))
+  const failuresKey = `login-failures|${address}`
+  if ((await rateLimiter.hit(failuresKey, 3600)) > failuresPerHour && stranger) return refuse(failuresKey)
+  if (stranger && (await rateLimiter.hit(accountKey(email), DAY)) > failuresPerAccount) return refuse(accountKey(email))
+
   const user = await guard.attempt({ email, password: credentials.password })
   if (!user) return { ok: false }
-  await rateLimiter.clear(throttleKey)
+  await Promise.all([
+    rateLimiter.clear(throttleKey),
+    rateLimiter.release(failuresKey),
+    ...(stranger ? [rateLimiter.release(accountKey(email))] : []),
+    rememberVisitor({ guard, context }, user),
+  ])
   return { ok: true, user, guard }
 }
 
@@ -59,27 +112,25 @@ export async function registerUser(
   context: RequestContext,
   guardName?: string,
 ): Promise<RegisterResult> {
+  if (authConfig.accounts.registration === 'closed') return { ok: false, closed: true }
   const field = tooLong(data)
-  if (field) throw new AuthValidationError(`${field}: at most ${ACCOUNT_LIMITS[field]} characters`, field)
+  if (field) throw new AuthValidationError(`${field}: no máximo ${ACCOUNT_LIMITS[field]} caracteres`, field)
 
   // Dois limites por endereço: o de contas criadas e um maior de tentativas, que consultam o provider.
   const rateLimiter = getRateLimiter()
   const { registrationsPerHour } = authConfig.rateLimit
-  const attemptsKey = `register-attempts|${context.ip}`
+  const address = limitAddress(context.ip)
+  const attemptsKey = `register-attempts|${address}`
   if ((await rateLimiter.hit(attemptsKey, 3600)) > registrationsPerHour * ATTEMPTS_PER_REGISTRATION) {
     return { ok: false, retryAfter: await rateLimiter.availableIn(attemptsKey) }
   }
 
-  const authManager = getAuthManager()
-  const { guards, defaults } = authManager.getConfig()
-  const provider = authManager.getProvider(guards[defaults.guard]?.provider ?? defaults.provider)
-  if (!provider) throw new AuthServerError('Auth provider not available')
-
+  const provider = accountsProvider()
   const email = normalizeEmail(data.email)
-  if (await provider.retrieveByCredentials({ email })) return { ok: false }
+  if ((await provider.retrieveByCredentials({ email })) || (await isEmailReserved(email))) return { ok: false }
 
   // Reserva a vaga antes de criar, para cadastros simultâneos não passarem do limite, e devolve se não criou.
-  const createdKey = `register|${context.ip}`
+  const createdKey = `register|${address}`
   let user: Authenticatable | null = null
   try {
     if ((await rateLimiter.hit(createdKey, 3600)) > registrationsPerHour) {
@@ -93,7 +144,7 @@ export async function registerUser(
   } finally {
     if (!user) await rateLimiter.release(createdKey)
   }
-  const guard = authManager.freshGuard(guardName, context)
-  await guard.login(user)
+  const guard = getAuthManager().freshGuard(guardName, context)
+  await enter({ guard, context }, user)
   return { ok: true, user, guard }
 }

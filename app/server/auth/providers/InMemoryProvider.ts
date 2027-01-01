@@ -15,7 +15,7 @@
  * ```
  */
 
-import type { Authenticatable, UserProvider } from '../contracts'
+import type { AccountChanges, Authenticatable, UserProvider } from '../contracts'
 import { AuthValidationError } from '../errors'
 import { Hash } from '../HashManager'
 
@@ -29,6 +29,7 @@ export class InMemoryUser implements Authenticatable {
   rememberToken: string | null = null
   createdAt: Date
   roles: string[] = []
+  emailVerified = false
 
   constructor(data: {
     id: number
@@ -52,6 +53,10 @@ export class InMemoryUser implements Authenticatable {
     return this.roles
   }
 
+  isEmailVerified(): boolean {
+    return this.emailVerified
+  }
+
   getAuthIdField(): string {
     return 'id'
   }
@@ -73,6 +78,7 @@ export class InMemoryUser implements Authenticatable {
       id: this.id,
       name: this.name,
       email: this.email,
+      emailVerified: this.emailVerified,
       createdAt: this.createdAt.toISOString(),
     }
   }
@@ -105,17 +111,7 @@ export class InMemoryUserProvider implements UserProvider {
     const password = credentials.password as string | undefined
     if (!password) return false
 
-    const valid = await Hash.check(password, user.getAuthPassword())
-
-    // Rehash transparente se necessário
-    if (valid && Hash.needsRehash(user.getAuthPassword())) {
-      const newHash = await Hash.make(password)
-      // Atualizar hash in-memory
-      const memUser = user as InMemoryUser
-      memUser.passwordHash = newHash
-    }
-
-    return valid
+    return Hash.check(password, user.getAuthPassword())
   }
 
   async retrieveByToken(id: string | number, token: string): Promise<Authenticatable | null> {
@@ -135,14 +131,14 @@ export class InMemoryUserProvider implements UserProvider {
     const password = data.password as string
 
     if (!name || !email || !password) {
-      throw new Error('Name, email and password are required')
+      throw new Error('Nome, e-mail e senha são obrigatórios')
     }
 
     // Verificar email duplicado
     const passwordHash = await Hash.make(password)
     // Depois do hash, sem nenhum `await` até gravar: dois cadastros simultâneos não passam juntos.
     if (this.users.some((u) => u.email === email)) {
-      throw new AuthValidationError('Email already in use', 'email')
+      throw new AuthValidationError('Este e-mail já está em uso', 'email')
     }
 
     const user = new InMemoryUser({
@@ -154,6 +150,23 @@ export class InMemoryUserProvider implements UserProvider {
 
     this.users.push(user)
     return user
+  }
+
+  async updateAccount(user: Authenticatable, changes: AccountChanges): Promise<boolean> {
+    // `user` pode ser a própria conta guardada, que muda: os valores de agora ficam à parte.
+    const { passwordHash, email } = user as InMemoryUser
+    const newHash = changes.password === undefined ? passwordHash : await Hash.make(changes.password)
+    // Daqui até o fim, sem nenhum `await`: dois pedidos simultâneos não passam juntos.
+    const account = this.users.find(({ id }) => id === user.getAuthId())
+    if (!account || account.passwordHash !== passwordHash || account.email !== email) return false
+    if (this.users.some((other) => other !== account && other.email === changes.email)) {
+      throw new AuthValidationError('Este e-mail já está em uso', 'email')
+    }
+    account.passwordHash = newHash
+    account.email = changes.email ?? email
+    account.emailVerified = changes.emailVerified ?? account.emailVerified
+    if (changes.role !== undefined) account.roles = [changes.role]
+    return true
   }
 
   /** Para testes: reset completo */

@@ -4,7 +4,9 @@ import { REDIRECT_HEADER, WHOLE_HEADER } from '@core/utils/rsc-action'
 import { RSC_CONTENT_TYPE } from './navigation'
 import { renderRoute, resolveLocation } from './render-route'
 import { everyLanguage } from '@core/utils/page-language'
-import { addressOf, matchRoute, resolvePage, routes, warnings, type ResolvedPage } from './routes'
+import { addressOf, loadPages, matchRoute, resolvePage, routes, type ResolvedPage } from './routes'
+
+await loadPages()
 
 /** Páginas de endereço fixo e cacheáveis: o rscPlugin as prepara ao ligar o servidor. */
 export const staticPaths = routes.filter((r) => !r.dynamic && r.cache !== false).flatMap((r) => everyLanguage(r.path))
@@ -14,6 +16,9 @@ export const hasPage = (path: string) => /^\/[^:*]/.test(matchRoute(path)?.route
 
 /** A página é montada para cada pessoa? O rscPlugin nem consulta o cache para ela. */
 export const isPersonal = (path: string) => matchRoute(path.replace(/\.rsc$/, '') || '/')?.route.cache === false
+
+/** A página declara `cache = {...}`? A cópia dela serve a todos, com ou sem login. */
+export const isShared = (path: string) => typeof matchRoute(path.replace(/\.rsc$/, '') || '/')?.route.cache === 'object'
 
 /** O padrão da rota da página (`/blog/:slug`), para as métricas. */
 export const pagePattern = (path: string) => matchRoute(path.replace(/\.rsc$/, '') || '/')?.route.path
@@ -25,14 +30,17 @@ export async function clientBuild(): Promise<string | undefined> {
   return file && new URL(file, 'http://localhost').pathname
 }
 
-/** Avisos que o build mostra. */
-export { warnings }
+/** O que o build mostra: avisos, e as páginas que não carregaram. */
+export { brokenPages, warnings } from './routes'
 
 /** Endereços que o build gera e os do sitemap.xml. */
 export { prerenderPaths, sitemapPaths } from './prerender'
 
 /** Server Actions: o rscPlugin chama depois de conferir origem e tamanho. */
 export { handleAction } from './run-action'
+
+/** Partes pessoais de uma página guardada (ver ./personal.tsx): o rscPlugin diz quais, tiradas da cópia dela. */
+export { renderParts } from './render-route'
 
 /** Regras de cache da página → headers lidos (e removidos) pelo rscPlugin.
  *  x-rsc-cache: 'off' = não cacheia; 'ttl:<n>' = TTL próprio; ausente = padrão.

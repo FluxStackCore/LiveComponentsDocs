@@ -12,6 +12,7 @@ import { existsSync } from 'fs'
 import { mkdir, rm, writeFile } from 'fs/promises'
 import { join } from 'path'
 import { pathToFileURL } from 'url'
+import { BROWSER_ONLY } from '../dev/hints'
 import { actionKeyId } from '../plugins/built-in/rsc/action-key'
 import { MemoryPageStore, normalizeCacheKey, type CachedPage, type RscCacheStore } from '../plugins/built-in/rsc/cache'
 import { pageCacheRegistry } from '../plugins/built-in/rsc/revalidate'
@@ -29,6 +30,8 @@ export interface RscBundle {
   default: RscHandler
   prerenderPaths?: () => Promise<string[]>
   warnings?: string[]
+  /** Arquivo de pages/ que não carregou → o erro. */
+  brokenPages?: Record<string, unknown>
 }
 
 export interface PrerenderOptions {
@@ -53,7 +56,46 @@ const HINT =
   'Se a página depende de algo que não existe no build (banco, variável de ambiente), exporte ' +
   '`export const prerender = false` na página, ou rode o build com RSC_PRERENDER=false.'
 
+// Nem RSC_PRERENDER=false adianta: em produção a página responderia 500.
+const USE_CLIENT_HINT =
+  'Uma página importa uma biblioteca de tela (gráfico, editor, mapa) que só funciona no navegador. Mova esse trecho ' +
+  "para um arquivo que comece com 'use client' e importe a biblioteca ali."
+
+const LOAD_HINT =
+  'O arquivo falhou ao ser importado, antes de montar a página. Se ele precisa de algo que não existe no build (banco, ' +
+  'variável de ambiente), leia isso dentro da função da página, ou rode o build com RSC_PRERENDER=false.'
+
+const NOT_LOADED = 'não puderam ser carregadas'
+
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
+const onlyInBrowser = (error: unknown) => BROWSER_ONLY.test(messageOf(error))
+
+/** O que fazer com a falha ao gerar as páginas. Numa lista, cada linha é `  página: mensagem`. */
+export function failureHint(message: string): string {
+  if (message.split('\n').some((line) => onlyInBrowser(line.replace(/^ {2}.*?: /, '')))) return USE_CLIENT_HINT
+  return message.includes(NOT_LOADED) ? LOAD_HINT : HINT
+}
+
+function assertPagesLoaded(broken: [file: string, error: unknown][]): void {
+  if (broken.length === 0) return
+  const list = broken.map(([file, error]) => `  ${file}: ${messageOf(error)}`)
+  throw new Error(`${broken.length} página(s) ${NOT_LOADED}:\n${list.join('\n')}`)
+}
+
+/**
+ * Build sem gerar as páginas (RSC_PRERENDER=false): só para se uma delas não tem como abrir em produção. O que
+ * falta aqui (banco, variável de ambiente) pode existir lá, e vira aviso.
+ */
+export async function checkPages(load: () => Promise<RscBundle>, timeoutMs = 30_000): Promise<string[]> {
+  const bundle = await withTimeout(load(), timeoutMs).catch((error: unknown) => error)
+  if (!(bundle && typeof bundle === 'object' && 'default' in bundle)) {
+    return [`as páginas não foram conferidas: ${messageOf(bundle)}`]
+  }
+  const { brokenPages = {}, warnings = [] } = bundle as RscBundle
+  const broken = Object.entries(brokenPages)
+  assertPagesLoaded(broken.filter(([, error]) => onlyInBrowser(error)))
+  return [...warnings, ...broken.map(([file, error]) => `${file} não carregou aqui: ${messageOf(error)}`)]
+}
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout>
@@ -68,6 +110,7 @@ export async function prerenderPages(
   options: PrerenderOptions,
 ): Promise<{ manifest: PrerenderManifest; skipped: SkippedPage[] }> {
   const { bundle, rscDir, ttl, maxEntryBytes, timeoutMs = 60_000 } = options
+  assertPagesLoaded(Object.entries(bundle.brokenPages ?? {}))
   const paths = (await bundle.prerenderPaths?.()) ?? []
 
   // O prazo efetivo só é conhecido ao guardar: anota o que o cache decidiu.
@@ -147,10 +190,20 @@ export async function prerenderPages(
           continue
         }
         for (const { url, file, page } of files) {
-          const { html, contentType, tags, createdAt, ttl: pageTtl, dataTtl } = page
+          const { html, contentType, tags, createdAt, ttl: pageTtl, dataTtl, parts } = page
           const { key } = normalizeCacheKey(url)
           await writeFile(join(dir, buildId, file), html)
-          pages.push({ key, file, contentType, tags, createdAt, ttl: pageTtl, dataTtl, maxAge: maxAges.get(key) ?? 0 })
+          pages.push({
+            key,
+            file,
+            contentType,
+            tags,
+            createdAt,
+            ttl: pageTtl,
+            dataTtl,
+            parts,
+            maxAge: maxAges.get(key) ?? 0,
+          })
         }
       } catch (error) {
         failures.push(`  ${path}: ${messageOf(error)}`)
@@ -172,10 +225,16 @@ if (import.meta.main) {
   // O runtime usa o mesmo caminho (rscPlugin).
   const rscDir = join(process.cwd(), 'app', 'client', 'dist', 'rsc')
   const entry = join(rscDir, 'index.js')
+  const load = () => import(pathToFileURL(entry).href) as Promise<RscBundle>
+  const listed = (warnings: string[]) => warnings.map((warning) => `\n  Aviso: ${warning}`).join('')
   try {
     if (!existsSync(entry)) throw new Error(`build RSC não encontrado em ${entry}`)
+    if (process.argv.includes('--check')) {
+      console.log(`${RESULT_MARK}Páginas não geradas (RSC_PRERENDER=false)${listed(await checkPages(load))}`)
+      process.exit(0)
+    }
     const { pluginsConfig } = await import('@config')
-    const bundle = (await import(pathToFileURL(entry).href)) as RscBundle
+    const bundle = await load()
     const { manifest, skipped } = await prerenderPages({
       bundle,
       rscDir,
@@ -183,12 +242,13 @@ if (import.meta.main) {
       maxEntryBytes: pluginsConfig.rscCacheMaxEntryBytes,
     })
     const left = skipped.map(({ path, reason }) => `\n  ${path}: fica para a visita, ${reason}`)
-    const warnings = (bundle.warnings ?? []).map((warning) => `\n  Aviso: ${warning}`)
-    console.log(`${RESULT_MARK}${manifest.pages.length / 2} página(s) gerada(s)${left.join('')}${warnings.join('')}`)
+    const warnings = listed(bundle.warnings ?? [])
+    const count = `${manifest.pages.length / 2} página(s) gerada(s) em ${(performance.now() / 1000).toFixed(2)}s`
+    console.log(`${RESULT_MARK}${count}${left.join('')}${warnings}`)
     process.exit(0)
   } catch (error) {
     // Só a mensagem: a pilha é do bundle minificado.
-    console.log(`${RESULT_MARK}${messageOf(error)}\n${HINT}`)
+    console.log(`${RESULT_MARK}${messageOf(error)}\n${failureHint(messageOf(error))}`)
     process.exit(1)
   }
 }

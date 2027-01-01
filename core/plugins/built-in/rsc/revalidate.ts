@@ -20,16 +20,31 @@
  * já recebe a versão nova. Quem entrar DURANTE a remontagem espera esse mesmo
  * render. O navegador de quem já está com a página aberta não é avisado.
  *
+ * Página com prazo (`revalidate`) fica guardada por mais RSC_CACHE_SWR segundos depois
+ * de vencer: nesse tempo quem entra recebe a cópia na hora, e uma remontagem roda por
+ * trás. Invalidar descarta do mesmo jeito, vencida ou não.
+ *
+ * O servidor também pode ouvir (um Live Component que mostra o dado, por exemplo):
+ *
+ *   const stop = onRevalidate(['posts'], () => this.load())
+ *
  * Várias instâncias: com um driver COMPARTILHADO (ex.: Redis) a invalidação vale
  * para todas, pela marca de tempo gravada por tag. Com o driver em memória, vale
- * só para o processo que chamou.
+ * só para o processo que chamou. `onRevalidate` só ouve o próprio processo.
  */
 import { everyLanguage } from '@core/utils/page-language'
 import { describeError } from '@core/utils/describe-error'
-import { outsideRequests } from '@core/utils/request-scope'
+import { currentScope as currentRequest, outsideRequests, runInScope as inRequest } from '@core/utils/request-scope'
 import { serverLog } from '@core/utils/server-log'
 import { outsideAction } from './action-context'
-import { MemoryPageStore, PAGE_CACHE_PREFIX, normalizeCacheKey, type CachedPage, type RscCacheStore } from './cache'
+import {
+  MemoryPageStore,
+  PAGE_CACHE_PREFIX,
+  isStale,
+  normalizeCacheKey,
+  type CachedPage,
+  type RscCacheStore,
+} from './cache'
 import {
   currentScope,
   newScope,
@@ -60,7 +75,9 @@ const MAX_ATTEMPTS = 3
 /** Prazo (s) do dado sem `tags` nem `revalidate`, se o rscPlugin não informar outro. */
 const DEFAULT_TTL = 60
 
-export type Produced = { page: CachedPage; ttl: number; store: boolean } | { response: Response }
+export type Produced =
+  /** `swr`: segundos em que a página vencida ainda sai, enquanto é remontada. */
+  { page: CachedPage; ttl: number; store: boolean; swr?: number } | { response: Response }
 
 /** O que o render em andamento marca enquanto roda. */
 interface FlightTrack {
@@ -73,14 +90,23 @@ interface Flight<T> extends FlightTrack {
 }
 
 /** O que página e dado guardados têm em comum. */
-type Entry = Pick<CachedPage, 'tags' | 'createdAt' | 'dataTtl'>
-type Computed<E> = { entry: E; ttl: number; store: boolean } | { response: Response }
+type Entry = Pick<CachedPage, 'tags' | 'createdAt' | 'dataTtl' | 'staleAt'>
+type Computed<E> = { entry: E; ttl: number; store: boolean; swr?: number } | { response: Response }
 
 interface DataEntry extends Entry {
   /** Valor em texto (ver serialize.ts). */
   data: string
   /** Prazo em segundos; 0 = não vence. */
   ttl: number
+}
+
+/** Quem pediu para saber de uma invalidação (ver `onRevalidate`). */
+interface Listener {
+  tags: string[]
+  run: () => unknown
+  /** Houve invalidação desde a última chamada. */
+  due: boolean
+  running: boolean
 }
 
 export interface DataRequest {
@@ -99,6 +125,19 @@ export interface RegistryOptions {
   dev?: boolean
 }
 
+/**
+ * Roda o que vai ser guardado para todos (página, `cached()`, `cachedComponent()`) sem nada de quem disparou o
+ * cálculo. Não basta esconder a requisição: o render do React de quem pediu também é um contexto, e nele o
+ * `cache()` do React devolveria o que essa pessoa já leu; e o app pode ter o seu próprio `AsyncLocalStorage` em
+ * volta do pedido. Por isso sai de TODOS os contextos, e só volta ao pedido em si, pelo id nos logs e pelo `after()`.
+ * O escopo dele é interno: `rule`, o que o `proxy` pôs na resposta, pode ser de quem pediu, e nada aqui o deve ler.
+ */
+function forEveryone<T>(run: () => T): T {
+  const request = currentRequest()
+  const apart = () => outsideAction(run)
+  return outsideRequests(() => (request ? inRequest(request, apart) : apart()))
+}
+
 /** Endereço da página a partir da chave (`rsc:page:html:/blog` → `/blog`). */
 export const pathOf = (key: string) => key.slice(key.indexOf(':', PAGE_CACHE_PREFIX.length) + 1)
 
@@ -114,6 +153,9 @@ export class PageCacheRegistry {
   private readonly ownStore = new MemoryPageStore()
   private options: RegistryOptions | null = null
   private lastTime = 0
+  private readonly listeners = new Set<Listener>()
+  private listenerTimer: ReturnType<typeof setTimeout> | null = null
+  private listenersRunning = 0
 
   /** Ligado pelo rscPlugin. */
   configure(options: RegistryOptions | null): void {
@@ -159,7 +201,12 @@ export class PageCacheRegistry {
     const page = await this.readFresh<CachedPage>(store, key, PATH_MARK_PREFIX + pathOf(key))
     // Página gravada antes de um restart (driver em disco/Redis): passa a ser conhecida.
     if (page && !this.tracked.has(key)) this.track(key, page.tags ?? [])
-    if (page?.provisional) this.schedule([key])
+    if (!page) return null
+    if (isStale(page)) {
+      // Sem quem remonte, a vencida ficaria no ar o prazo extra inteiro.
+      if (!this.options?.rebuild) return null
+      this.schedule([key])
+    } else if (page.provisional) this.schedule([key])
     return page
   }
 
@@ -184,7 +231,7 @@ export class PageCacheRegistry {
         key,
         async () => {
           const result = await render()
-          return 'response' in result ? result : { entry: result.page, ttl: result.ttl, store: result.store }
+          return 'response' in result ? result : { ...result, entry: result.page }
         },
         track,
       )
@@ -233,19 +280,27 @@ export class PageCacheRegistry {
 
   private async readOrCompute(key: string, request: DataRequest, run: () => Promise<string>, track: FlightTrack) {
     const store = this.store
+    // Uma parte pessoal montada aqui ficaria presa no dado guardado: `personal()` lança ao ver a marca.
+    const compute = () => {
+      const scope = currentScope()
+      if (scope) scope.data = true
+      return run()
+    }
     try {
       const entry = await this.readFresh<DataEntry>(store, key)
       if (entry && !entry.tags?.some((tag) => track.tags.has(tag))) return { entry, stored: true }
     } catch (err) {
       serverLog.error(`[cache] driver indisponível, calculando sem cache: ${describeError(err)}`)
-      const data = await outsideAction(run) // dividido com quem pediu junto
+      // Dividido com quem pediu junto. As tags continuam indo para o render de quem chamou.
+      const scope = { ...(currentScope() ?? newScope()), data: true }
+      const data = await forEveryone(() => runInScope(scope, run))
       return { entry: { data, tags: request.tags, createdAt: Date.now(), ttl: 0 }, stored: false }
     }
     const ttl = request.revalidate ?? (request.tags.length > 0 ? 0 : (this.options?.ttl ?? DEFAULT_TTL))
     const outcome = await this.compute<DataEntry>(
       store,
       key,
-      async () => ({ entry: { data: await run(), tags: request.tags, ttl }, ttl, store: true }),
+      async () => ({ entry: { data: await compute(), tags: request.tags, ttl }, ttl, store: true }),
       track,
     )
     if (outcome instanceof Response) throw new Error('dado não pode ser uma Response')
@@ -270,7 +325,7 @@ export class PageCacheRegistry {
   private async isolated<T>(run: () => Promise<T>): Promise<{ result: T; scope: CacheScope }> {
     const parent = currentScope()
     const scope = newScope()
-    const result = await outsideAction(() => runInScope(scope, run)).finally(() => parent?.errors.push(...scope.errors))
+    const result = await forEveryone(() => runInScope(scope, run)).finally(() => parent?.errors.push(...scope.errors))
     return { result, scope }
   }
 
@@ -299,7 +354,11 @@ export class PageCacheRegistry {
       if (!changed()) {
         if (!result.store || !scope.storable) return { entry, stored: false }
         try {
-          await store.set<E>(key, entry, shorterTtl(result.ttl, scope.ttl) ?? 0)
+          const ttl = shorterTtl(result.ttl, scope.ttl) ?? 0
+          // Com dado de prazo próprio (`cached()`, `liveState`), a sobra não passa desse prazo.
+          const grace = ttl > 0 ? Math.min(result.swr ?? 0, scope.ttl ?? Infinity) : 0
+          if (grace > 0) entry.staleAt = Date.now() + ttl * 1000
+          await store.set<E>(key, entry, ttl + grace)
         } catch (err) {
           serverLog.error(`[cache] não foi possível guardar ${key}: ${describeError(err)}`)
           return { entry, stored: false }
@@ -319,6 +378,46 @@ export class PageCacheRegistry {
     const keys = [...this.tracked].filter(([, tags]) => tags.includes(tag)).map(([key]) => key)
     await store.set(TAG_MARK_PREFIX + tag, this.now(), 0)
     await this.discard(store, keys)
+    for (const listener of this.listeners) if (listener.tags.includes(tag)) listener.due = true
+    this.armListeners()
+  }
+
+  /**
+   * Chama `run` depois que uma das tags for invalidada neste processo. Invalidações seguidas viram uma chamada, e
+   * a seguinte só começa quando a anterior termina. Devolve a função que para de ouvir.
+   */
+  listen(tags: string[], run: () => unknown): () => void {
+    const listener: Listener = { tags: [...tags], run, due: false, running: false }
+    this.listeners.add(listener)
+    return () => {
+      this.listeners.delete(listener)
+    }
+  }
+
+  private armListeners(): void {
+    if (this.listenerTimer || ![...this.listeners].some(({ due, running }) => due && !running)) return
+    this.listenerTimer = setTimeout(() => {
+      this.listenerTimer = null
+      for (const listener of this.listeners) if (listener.due && !listener.running) void this.notify(listener)
+    }, REBUILD_DELAY_MS)
+    this.listenerTimer.unref?.()
+  }
+
+  private async notify(listener: Listener): Promise<void> {
+    listener.due = false
+    listener.running = true
+    this.listenersRunning++
+    try {
+      // Quem ouve não é quem invalidou: roda sem o pedido, a ação e o render dele.
+      await outsideRequests(() => outsideAction(() => listener.run()))
+    } catch (err) {
+      serverLog.error(`[cache] onRevalidate(${listener.tags.join(', ')}) falhou: ${describeError(err)}`)
+    } finally {
+      listener.running = false
+      this.listenersRunning--
+      // Invalidado de novo enquanto rodava.
+      if (this.listeners.has(listener)) this.armListeners()
+    }
   }
 
   /** Descarta uma página, em todos os idiomas, e agenda a remontagem. */
@@ -376,14 +475,15 @@ export class PageCacheRegistry {
     const worker = async () => {
       for (let key = keys.shift(); key !== undefined; key = keys.shift()) {
         try {
-          // Um visitante pode ter montado a página antes de nós. A provisória não conta.
+          // Um visitante pode ter montado a página antes de nós. A provisória e a vencida não contam.
           const current = await this.store.get<CachedPage>(key)
-          if (!current?.provisional && (await this.read(this.store, key))) continue
+          const due = current !== null && (current.provisional || isStale(current))
+          if (!due && (await this.read(this.store, key))) continue
           const result = await this.options?.rebuild?.(key)
           // Deixou de existir ou de ser cacheável (404, `cache = false`): a provisória não vale mais.
           if (current && result instanceof Response && result.status < 500) await this.store.delete(key)
         } catch (err) {
-          // A cópia velha já saiu: a próxima visita tenta de novo.
+          // Invalidada, a cópia velha já saiu; vencida, continua até o prazo extra. A próxima visita tenta de novo.
           serverLog.error(`[RSC] falha ao remontar ${key}: ${err instanceof Error ? err.message : String(err)}`)
         }
       }
@@ -393,7 +493,9 @@ export class PageCacheRegistry {
 
   /** Resolve quando não há remontagem pendente (scripts e testes). */
   async idle(): Promise<void> {
-    while (this.timer || this.running || this.queue.size > 0) {
+    const busy = () =>
+      this.timer || this.running || this.queue.size > 0 || this.listenerTimer || this.listenersRunning > 0
+    while (busy()) {
       if (this.running) await this.running
       else await new Promise((resolve) => setTimeout(resolve, 10))
     }
@@ -415,6 +517,23 @@ export const pageCacheRegistry = processSingleton('page-cache', () => new PageCa
 /** Descarta os dados e as páginas ligados à tag, e remonta as páginas. */
 export function revalidateTag(tag: string): Promise<void> {
   return pageCacheRegistry.invalidateTag(tag)
+}
+
+/**
+ * Ouve `revalidateTag` no servidor, para quem mostra o dado sem ser página (um Live Component):
+ *
+ *   private stop = () => {}
+ *   protected onMount() {
+ *     this.stop = onRevalidate(['pedidos'], () => this.load())
+ *     return this.load()
+ *   }
+ *   protected onDestroy() { this.stop() }
+ *
+ * `listener` roda até 50 ms depois, uma vez para várias invalidações seguidas e nunca duas vezes ao mesmo tempo.
+ * Roda fora de qualquer pedido: não enxerga quem invalidou. Vale só neste processo.
+ */
+export function onRevalidate(tags: string[], listener: () => unknown): () => void {
+  return pageCacheRegistry.listen(tags, listener)
 }
 
 /** Descarta e remonta uma página pelo endereço (ex.: `/blog/meu-post`), em todos os idiomas. Dados de `cached()` continuam guardados. */

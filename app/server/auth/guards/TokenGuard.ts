@@ -13,7 +13,8 @@
  */
 
 import type { Guard, Authenticatable, UserProvider, RequestContext } from '../contracts'
-import { Hash } from '../HashManager'
+import { checkCredentials } from '../checkCredentials'
+import { accountMark, isSameAccount } from '../passwordMark'
 import type { CacheDriver } from '@server/cache/contracts'
 import { addToUserList, takeUserList } from '../userList'
 
@@ -21,6 +22,8 @@ interface StoredToken {
   userId: string | number
   createdAt: number
   expiresAt: number | null
+  /** Os guardados antes da 1.25 não têm. */
+  passwordMark?: string
 }
 
 export class TokenGuard implements Guard {
@@ -81,9 +84,9 @@ export class TokenGuard implements Guard {
       return null
     }
 
-    // 4. Buscar usuário
+    // 4. Buscar usuário. Trocou a senha ou o e-mail depois de entrar: o token não vale mais.
     const user = await this.provider.retrieveById(tokenData.userId)
-    if (user) {
+    if (user && (tokenData.passwordMark === undefined || isSameAccount(tokenData.passwordMark, user))) {
       this.resolvedUser = user
     }
 
@@ -104,20 +107,8 @@ export class TokenGuard implements Guard {
   }
 
   async attempt(credentials: Record<string, unknown>): Promise<Authenticatable | null> {
-    // 1. Buscar user
-    const user = await this.provider.retrieveByCredentials(credentials)
-    if (!user) {
-      await Hash.checkNothing(String(credentials.password ?? ''))
-      return null
-    }
-
-    // 2. Validar password
-    const valid = await this.provider.validateCredentials(user, credentials)
-    if (!valid) return null
-
-    // 3. Gerar e armazenar token
-    await this.login(user)
-
+    const user = await checkCredentials(this.provider, credentials)
+    if (user) await this.login(user)
     return user
   }
 
@@ -131,6 +122,7 @@ export class TokenGuard implements Guard {
       userId: user.getAuthId(),
       createdAt: Date.now(),
       expiresAt: this.tokenTtl > 0 ? Date.now() + this.tokenTtl * 1000 : null,
+      passwordMark: accountMark(user),
     }
     await this.cache.set(`auth_token:${hashedToken}`, tokenData, this.tokenTtl || undefined)
 

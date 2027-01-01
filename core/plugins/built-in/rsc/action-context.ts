@@ -15,6 +15,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { outsidePage } from '@core/utils/page-language'
 import { VISITOR_IP_HEADER } from '@core/utils/rsc-action'
+import { cookieValue } from '@core/utils/cookie-value'
 import { processSingleton } from './scope'
 
 export interface ActionCookieOptions {
@@ -56,11 +57,15 @@ type Current = { by: 'action' | 'page'; request: ActionRequest }
 
 const storage = processSingleton('action-request', () => new AsyncLocalStorage<Current | undefined>())
 
+const IN_TESTS = ' Num teste, chame a Server Action com `runAction`, de @server/testing.'
+
 /** A requisição da ação em andamento. Lança fora de uma. */
 export function actionRequest(): ActionRequest {
   const current = storage.getStore()
   if (current?.by !== 'action')
-    throw new Error('actionRequest() só funciona dentro de uma Server Action, não no render nem em cached().')
+    throw new Error(
+      'actionRequest() só funciona dentro de uma Server Action, não no render nem em cached().' + IN_TESTS,
+    )
   return current.request
 }
 
@@ -79,11 +84,15 @@ export function currentRequest(): ActionRequest {
   if (!current) {
     throw new Error(
       'Sem acesso à requisição: esta página (ou cached()) é igual para todos e fica em cache. ' +
-        'Para montar a página para cada pessoa, ponha nela `export const cache = false`.',
+        'Para montar a página para cada pessoa, ponha nela `export const cache = false`.' +
+        IN_TESTS,
     )
   }
   return current.request
 }
+
+/** Este render é de uma pessoa só: página com `cache = false`, ou uma parte pessoal. */
+export const seesVisitor = (): boolean => storage.getStore()?.by === 'page'
 
 /** Monta uma página enxergando a requisição. `url`: a da página, se não for a de quem pediu (redirect de uma ação). */
 export type Visitor = <T>(render: () => T, url?: URL) => T
@@ -93,29 +102,12 @@ export function outsideAction<T>(run: () => T): T {
   return storage.run(undefined, () => outsidePage(run))
 }
 
-function decode(value: string): string {
-  try {
-    return decodeURIComponent(value)
-  } catch {
-    return value
-  }
-}
-
 function parseCookies(header: string | null): Map<string, string> {
   const jar = new Map<string, string>()
   for (const part of header?.split(';') ?? []) {
     const cut = part.indexOf('=')
     const name = part.slice(0, cut).trim()
-    if (cut > 0 && !jar.has(name))
-      jar.set(
-        name,
-        decode(
-          part
-            .slice(cut + 1)
-            .trim()
-            .replace(/^"(.*)"$/, '$1'),
-        ),
-      )
+    if (cut > 0 && !jar.has(name)) jar.set(name, cookieValue(part.slice(cut + 1)))
   }
   return jar
 }
@@ -189,6 +181,24 @@ export function openAction(request: Request, ip: string): OpenAction {
       return [...written.values()]
     },
   }
+}
+
+/** O projeto usa um `proxy` (core/server/proxy.ts)? Então a página de um redirect() é pedida, para passar por ele. */
+export const requestRules = processSingleton('request-rules', () => ({ active: false }))
+
+/** Roda enxergando o visitante, e chama `onRead` se `run` olhar quem é. */
+export function watchVisitor<T>(visitor: Visitor, run: () => T, onRead: () => void): T {
+  return visitor(() => {
+    const request = currentRequest()
+    const watched: Current = {
+      by: 'page',
+      get request() {
+        onRead()
+        return request
+      },
+    }
+    return storage.run(watched, run)
+  })
 }
 
 /** O visitante de um pedido de página. */

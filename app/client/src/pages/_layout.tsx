@@ -1,6 +1,10 @@
+import { SiteHeader } from '../components/SiteHeader'
 import { TEMA_ANTES_DE_PINTAR } from '../docs/tema-inicial'
-import type { LayoutProps } from '../framework/routes'
+import type { LayoutProps, PageDocument } from '../framework/routes'
 import { getT } from '../messages'
+
+/** O tema escolhido entra em <html data-tema> antes da hidratação (docs/tema-inicial.ts). */
+export const document: PageDocument = { html: { suppressHydrationWarning: true } }
 
 export default function Layout({ children }: LayoutProps) {
   const t = getT('site')
@@ -8,6 +12,7 @@ export default function Layout({ children }: LayoutProps) {
     <>
       {/* biome-ignore lint/security/noDangerouslySetInnerHtml: texto fixo, para não piscar o tema errado */}
       <script dangerouslySetInnerHTML={{ __html: TEMA_ANTES_DE_PINTAR }} />
+      <SiteHeader />
       <main id="conteudo" tabIndex={-1}>
         {children}
       </main>

@@ -18,8 +18,10 @@ import { FLUXSTACK_VERSION } from '@core/utils/version'
 import { isDevelopment } from '@core/utils/helpers'
 import { isPageRoute, mayBePage, undisguisedPath } from '@core/utils/page-route'
 import { preferredHome } from '@core/utils/page-language'
-import { BUILD_HEADER, REDIRECT_HEADER, VISITOR_IP_HEADER } from '@core/utils/rsc-action'
+import { BUILD_HEADER, pageOfParts, REDIRECT_HEADER, VISITOR_IP_HEADER } from '@core/utils/rsc-action'
 import { isTrustProxyEnabled, resolveClientIP, trustedProxyHops } from '@core/utils/client-ip'
+import { devTools } from '@core/utils/dev-tools'
+import { isLocalVisitor } from '@core/utils/local-visitor'
 import { getElysiaApp } from '@core/plugins/host-app'
 import { appConfig, clientConfig, pluginsConfig, serverConfig, sessionConfig } from '@config'
 import { createAssetServer, type AssetServer } from '@core/server/http/assets'
@@ -41,12 +43,11 @@ import { newScope, runInScope } from './scope'
 import { currentScope as currentRequest } from '@core/utils/request-scope'
 import { reportError } from '@core/server/monitoring/errors'
 import { errorDigest } from '@core/utils/control-flow'
-import { devErrorPage } from './dev-error'
 import { robotsTxt, sitemapXml } from './sitemap'
 import { createBuildStore, readPrerenderManifest, type PrerenderManifest } from './prerender'
 
 export type { CacheDriver, RscCacheStore, CachedPage } from './cache'
-export { revalidateTag, revalidatePath } from './revalidate'
+export { revalidateTag, revalidatePath, onRevalidate } from './revalidate'
 export { cached, type CachedOptions } from './data'
 export { addSitemapPaths } from './sitemap'
 export {
@@ -161,6 +162,8 @@ interface RscEntry {
   sitemapPaths?: () => Promise<string[]>
   hasPage?: (path: string) => boolean
   isPersonal?: (path: string) => boolean
+  isShared?: (path: string) => boolean
+  renderParts?: ServePageOptions['renderParts']
   pagePattern?: (path: string) => string | undefined
   clientBuild?: () => Promise<string | undefined>
   handleAction?: (request: Request, caller: { ip: string; pluginHooksHash: string }) => Promise<Response>
@@ -219,6 +222,14 @@ async function isPage(path: string): Promise<boolean> {
   return mayBePage(path) && (await getEntry())?.hasPage?.(path) === true
 }
 
+/** O mesmo, para o `proxy`. Carrega as páginas antes de responder: até lá não se sabe quais são os idiomas do site. */
+export async function isPageAddress(path: string): Promise<boolean> {
+  if (!host || !(isPageRoute(path) || mayBePage(path))) return isPageRoute(path)
+  // Páginas que não carregam não atendem ninguém: quem mostra o erro é o plugin.
+  await getEntry().catch(() => null)
+  return isPage(path).catch(() => isPageRoute(path))
+}
+
 /** `/%61dmin` → `/admin`: um endereço por página. */
 function redirectTo(path: string, search: string): Response {
   const headers = { 'Cache-Control': 'private, no-store' }
@@ -247,6 +258,27 @@ const visitorIP = (request: Request) =>
 async function nameRequest(path: string): Promise<void> {
   const request = currentRequest()
   if (request) request.route = (await getEntry())?.pagePattern?.(path)
+}
+
+const failed = () =>
+  new Response('Erro interno do servidor', {
+    status: 500,
+    headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'private, no-store' },
+  })
+
+/**
+ * Dev com o HOST aberto na rede: o React escreve mensagem e pilha dos erros dentro da página, e só quem está nesta
+ * máquina pode ver. Para os outros a página é montada inteira antes de sair e, se algo falhou, vai só o aviso.
+ */
+async function hideDetails({ request }: RequestContext, response: Response): Promise<Response> {
+  const { headers } = request
+  const address = host?.server?.requestIP(request)?.address
+  if (isLocalVisitor(address, headers.get('host'), headers.get('x-forwarded-for'))) {
+    devTools.current?.pageDone()
+    return response
+  }
+  const body = await response.arrayBuffer()
+  return currentRequest()?.failed ? failed() : new Response(body.byteLength > 0 ? body : null, response)
 }
 
 /** Server Action: chamada pelo JavaScript da página ou por um formulário comum. */
@@ -321,7 +353,7 @@ async function seoFile(ctx: RequestContext): Promise<Response> {
 export const rscPlugin: Plugin = {
   name: 'rsc',
   version: FLUXSTACK_VERSION,
-  description: 'React Server Components served through the FluxStack proxy',
+  description: 'Páginas renderizadas no servidor (React Server Components)',
   author: 'FluxStack Team',
   priority: PLUGIN_PRIORITY,
   category: 'rendering',
@@ -330,7 +362,7 @@ export const rscPlugin: Plugin = {
 
   setup: async (context: PluginContext) => {
     if (!(pluginsConfig as Record<string, unknown>).rscEnabled) {
-      context.logger.debug('RSC plugin disabled (set RSC_ENABLED=true)')
+      context.logger.debug('Plugin rsc desligado (ligue com RSC_ENABLED=true)')
       return
     }
     if (!IS_DEV && !existsSync(PROD_RSC_HANDLER)) {
@@ -387,7 +419,8 @@ export const rscPlugin: Plugin = {
     if (ctx.method === 'POST' && claimsAction(ctx.request, ctx.path, hasPostRoute, await isPage(ctx.path))) {
       ctx.handled = true
       await nameRequest(ctx.path)
-      ctx.response = await withBuild(ctx.path, await respondToAction(ctx))
+      const response = await withBuild(ctx.path, await respondToAction(ctx))
+      ctx.response = IS_DEV ? await hideDetails(ctx, response) : response
       return
     }
     if (ctx.method !== 'GET') return
@@ -412,46 +445,54 @@ export const rscPlugin: Plugin = {
       return
     }
 
+    // `/loja.parts.rsc` com o header: só as partes pessoais de `/loja`. Daqui em diante vale o endereço da página.
+    const partsOf = pageOfParts(ctx.path, ctx.request.headers)
+    const onlyParts = partsOf !== null
+    const path = partsOf ?? ctx.path
+
     try {
-      if (!(await isPage(ctx.path))) return // em dev, vai para o Vite
-      const plain = undisguisedPath(ctx.path)
+      if (!(await isPage(path))) return // em dev, vai para o Vite
+      const url = new URL(absoluteUrl(ctx))
+      url.pathname = pageOfParts(url.pathname, ctx.request.headers) ?? url.pathname
+      const plain = undisguisedPath(path)
       if (plain !== null) {
         ctx.handled = true
-        ctx.response = redirectTo(plain, new URL(absoluteUrl(ctx)).search)
+        ctx.response = redirectTo(plain, url.search)
         return
       }
       const handler = await getHandler()
       if (!handler) return // sem handler → fallback
-      await nameRequest(ctx.path)
+      await nameRequest(path)
 
-      const home = ctx.path === '/' ? preferredHome(ctx.request.headers) : null
+      const home = path === '/' ? preferredHome(ctx.request.headers) : null
       if (home !== null) {
         ctx.handled = true
         ctx.response = new Response(null, {
           status: 307,
-          headers: { Location: home + new URL(absoluteUrl(ctx)).search, 'Cache-Control': 'private, no-store' },
+          headers: { Location: home + url.search, 'Cache-Control': 'private, no-store' },
         })
         return
       }
 
-      const request = withPlainEtag(new Request(absoluteUrl(ctx), { method: ctx.method, headers: ctx.request.headers }))
+      const request = withPlainEtag(new Request(url, { method: ctx.method, headers: ctx.request.headers }))
       const options = pageOptions()
-      options.personal = (await getEntry())?.isPersonal?.(ctx.path) === true
+      const entry = await getEntry()
+      options.personal = entry?.isPersonal?.(path) === true
+      options.shared = entry?.isShared?.(path) === true
+      if (entry?.renderParts) options.renderParts = entry.renderParts
+      options.onlyParts = onlyParts
       options.handlerHeaders = { ...options.handlerHeaders, [VISITOR_IP_HEADER]: visitorIP(ctx.request) }
       const response = await runInScope(newScope(), () => servePage(request, handler, options))
       ctx.handled = true
-      ctx.response = await withBuild(ctx.path, COMPRESS ? await compressResponse(request, response) : response)
+      if (IS_DEV) ctx.response = await hideDetails(ctx, response)
+      else ctx.response = await withBuild(path, COMPRESS ? await compressResponse(request, response) : response)
     } catch (err) {
       // Com digest, o render já o registrou.
       if (!errorDigest(err)) reportError(err, { source: 'page' })
       ctx.handled = true
       // Em produção, sem detalhes do erro para o visitante.
-      ctx.response = IS_DEV
-        ? devErrorPage(err)
-        : new Response('Erro interno do servidor', {
-            status: 500,
-            headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'private, no-store' },
-          })
+      const page = devTools.current?.errorPage(err)
+      ctx.response = page ? await hideDetails(ctx, page) : failed()
     }
   },
 }
