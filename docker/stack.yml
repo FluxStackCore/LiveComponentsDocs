@@ -1,0 +1,35 @@
+# Stack "live-docs" no Portainer do servidor compartilhado: https://fluxstack.marcosbrendon.com
+# Site da documentação do FluxStack (repositório FluxStackCore/LiveComponentsDocs), sem banco e sem volume.
+# LIVE_STATE_SECRET e RSC_ACTIONS_KEY ficam só nas variáveis da stack e não mudam entre versões:
+# são elas que mantêm as telas abertas numa troca de versão.
+services:
+  docs:
+    image: azx0025/fluxstack-docs:1.26.0
+    container_name: fluxstack-docs
+    restart: always
+    environment:
+      APP_URL: https://fluxstack.marcosbrendon.com
+      TRUST_PROXY: "true"
+      LIVE_STATE_SECRET: ${LIVE_STATE_SECRET}
+      RSC_ACTIONS_KEY: ${RSC_ACTIONS_KEY}
+    networks:
+      - traefik-network
+    labels:
+      caddy_0: fluxstack.marcosbrendon.com
+      caddy_0.reverse_proxy: "{{upstreams 3000}}"
+      # A troca de versão não perde pedidos: o proxy espera o contêiner novo.
+      caddy_0.reverse_proxy.lb_try_duration: 30s
+      caddy_0.reverse_proxy.lb_try_interval: 100ms
+      # O endereço antigo leva ao novo.
+      caddy_1: live-docs.marcosbrendon.com
+      caddy_1.redir: "https://fluxstack.marcosbrendon.com{uri} permanent"
+    mem_limit: 1g
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  traefik-network:
+    external: true
