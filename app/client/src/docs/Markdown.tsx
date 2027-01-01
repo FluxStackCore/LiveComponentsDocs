@@ -5,6 +5,7 @@
 //   [demo:cursores]                       demonstração ao vivo (ver Demo.tsx)
 import { Fragment, type ReactNode } from 'react'
 import { marked, type Token, type Tokens } from 'marked'
+import type { Href } from '@core/utils/href'
 import { RscLink } from '../framework/RscLink'
 import { getT, href } from '../messages'
 import { Codigo } from './Codigo'
@@ -108,7 +109,8 @@ export function Markdown({ texto }: { texto: string }) {
       case 'link': {
         const { href: destino, tokens } = token as Tokens.Link
         if (!destino.startsWith('/')) return <a href={destino}>{todos(tokens)}</a>
-        return <RscLink href={href(destino)}>{todos(tokens)}</RscLink>
+        // Quem confere estes endereços é tests/conteudo.test.ts.
+        return <RscLink href={href(destino as Href)}>{todos(tokens)}</RscLink>
       }
       default:
         throw new Error(`Markdown: não sei mostrar "${token.type}"`)

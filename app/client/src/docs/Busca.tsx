@@ -1,5 +1,6 @@
 'use client'
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import type { Href } from '@core/utils/href'
 import { navigate } from '../framework/navigation'
 import { createT } from '../framework/translate'
 import type { TextsOf } from '../messages'
@@ -41,7 +42,7 @@ export function Busca({ textos, base }: { textos: TextsOf<'busca'>; base: string
   })
 
   const achados = Array.isArray(indice) ? buscar(indice, texto) : []
-  const enderecoDe = ({ slug, id }: Trecho) => `${raiz}/docs/${slug}${id ? `#${id}` : ''}`
+  const enderecoDe = ({ slug, id }: Trecho) => `${raiz}/docs/${slug}${id ? `#${id}` : ''}` as Href
 
   function ir(trecho: Trecho | undefined) {
     if (!trecho) return
@@ -89,7 +90,7 @@ export function Busca({ textos, base }: { textos: TextsOf<'busca'>; base: string
         <div className="busca-topo">
           <input
             type="search"
-            // biome-ignore lint/a11y/noAutofocus: a janela existe para digitar
+            // A janela existe para digitar.
             autoFocus
             role="combobox"
             aria-expanded={achados.length > 0}

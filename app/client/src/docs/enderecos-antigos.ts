@@ -1,6 +1,8 @@
+import type { Href } from '@core/utils/href'
+
 // Os endereços de live-docs.marcosbrendon.com e para onde foram.
 
-export const PAGINAS_ANTIGAS: Record<string, string> = {
+export const PAGINAS_ANTIGAS: Record<string, Href> = {
   home: '/',
   'api-test': '/docs/guias/api',
   form: '/docs/guias/tempo-real#campos-de-formulario',
@@ -17,9 +19,9 @@ export const PAGINAS_ANTIGAS: Record<string, string> = {
 
 const TEMPO_REAL = '/docs/guias/tempo-real'
 const SALAS = '/docs/guias/salas'
-const SERVIDOR = '/docs/referencia/live-servidor'
+const SERVIDOR = '/docs/referencia/live-servidor' as const // sem o const, a chave `constructor` o alarga para string
 
-export const SECOES_ANTIGAS: Record<string, string> = {
+export const SECOES_ANTIGAS: Record<string, Href> = {
   overview: '/docs/como-funciona',
   architecture: '/docs/como-funciona#o-que-viaja-na-conexao',
   packages: '/docs/guias/outros-servidores',
