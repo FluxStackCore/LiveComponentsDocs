@@ -1,75 +1,84 @@
 ---
 titulo: 8. Publicar
-descricao: O Plateia num servidor seu, com HTTPS e os dados guardados.
+descricao: O Plateia num servidor seu, com HTTPS, os dados guardados e sem cair a cada versão.
 ---
 
 O Plateia é um processo só, com um arquivo de banco. Um servidor pequeno (VPS) basta. Este capítulo usa Docker e o Caddy, que cuida do HTTPS sozinho.
 
 > [!NOTA]
-> Prefere sem Docker? O guia [Publicar](/docs/guias/publicar) mostra com systemd, e também com nginx.
+> Prefere uma plataforma que monta direto do Git, ou sem Docker? Os dois caminhos estão em [Publicar](/docs/guias/publicar).
 
-## O que o build deixou em dist
+## A imagem já está pronta
 
-```bash
-bun run build
-```
+O projeto nasceu com um `Dockerfile` na raiz. Ele instala, monta e fica só com o necessário. Falta dizer o que vai em volta: o proxy, com o HTTPS, e onde guardar os dados.
 
-Além do app, a pasta `dist/` tem um `Dockerfile`, um `docker-compose.yml` e uma cópia do seu `.env`.
-
-> [!ATENCAO]
-> `dist/.env` tem os seus segredos. A pasta `dist/` não vai para o Git; não a mande para outro lugar que não seja o servidor.
-
-## Ajustar para o endereço público
-
-Em produção, mude estas linhas do `.env` antes do build:
-
-```env
-APP_URL=https://plateia.exemplo.com
-TRUST_PROXY=true
-```
-
-`APP_URL` completa os links para buscadores e redes sociais. `TRUST_PROXY=true` faz o servidor ler o IP de cada visitante, e não o do Caddy. Só use quando houver mesmo um proxy seu na frente.
-
-## Guardar o banco fora do contêiner
-
-O contêiner é descartável; o banco, não. Ele precisa de um volume, e a pasta `data` tem de pertencer ao usuário que roda o servidor. O `Dockerfile` gerado não cuida disso, então faça o seu, na raiz do projeto:
-
-```dockerfile Dockerfile
-FROM oven/bun:1.4-alpine
-WORKDIR /app
-COPY package.json ./
-RUN bun install --production && mkdir data uploads && chown bun:bun data uploads
-COPY . .
-USER bun
-ENV NODE_ENV=production
-CMD ["bun", "index.js"]
-```
-
-E um `docker-compose.yml`, ao lado dele, que o build não apaga:
+O contêiner é descartável; o banco, não. Cada linha de `volumes` abaixo é uma pasta que sobrevive à troca:
 
 ```yaml docker-compose.yml
 services:
   app:
     build:
-      context: ./dist
-      dockerfile: ../Dockerfile
-    env_file: ./dist/.env
+      context: .
+      args:
+        APP_URL: https://plateia.exemplo.com
+        RSC_PRERENDER: "false"
+    env_file: .env.production.local
     restart: unless-stopped
     stop_grace_period: 15s
     volumes:
       - dados:/app/data
+      - envios:/app/uploads
   caddy:
     image: caddy:2
     restart: unless-stopped
     ports: ["80:80", "443:443"]
-    command: caddy reverse-proxy --from plateia.exemplo.com --to app:3000
     volumes:
-      - caddy:/data
+      - ./Caddyfile:/etc/caddy/Caddyfile
+      - certificados:/data
 
 volumes:
   dados:
-  caddy:
+  envios:
+  certificados:
 ```
+
+`RSC_PRERENDER: "false"` porque a página inicial lê o banco, e ele não existe durante o build. O servidor a monta na primeira visita.
+
+E o `Caddyfile`, ao lado:
+
+```text
+plateia.exemplo.com {
+	reverse_proxy app:3000 {
+		lb_try_duration 30s
+		lb_try_interval 100ms
+	}
+}
+```
+
+As duas linhas `lb_try` fazem o Caddy esperar o app voltar, em vez de mostrar erro, quando você troca de versão.
+
+## Os segredos
+
+Num arquivo `.env.production.local`, ao lado dos outros dois. Ele fica só no servidor: o Git e a imagem já o ignoram:
+
+```env
+APP_URL=https://plateia.exemplo.com
+TRUST_PROXY=true
+LIVE_STATE_SECRET=
+RSC_ACTIONS_KEY=
+```
+
+Gere as duas últimas uma vez, cada uma com o seu valor, e não mude mais:
+
+```bash sozinho
+openssl rand -base64 32
+```
+
+- `APP_URL` completa os links para buscadores, redes sociais e e-mails.
+- `TRUST_PROXY=true` faz o servidor ler o IP de cada visitante, e não o do Caddy. Só use quando houver mesmo um proxy seu na frente.
+- As outras duas são para quem está com o site aberto [não perder nada](/docs/guias/trocar-de-versao#as-duas-chaves) num deploy.
+
+## No ar
 
 Copie o projeto para o servidor, aponte o domínio para ele e ligue:
 
@@ -77,15 +86,19 @@ Copie o projeto para o servidor, aponte o domínio para ele e ligue:
 docker compose up -d --build
 ```
 
+Para publicar uma mudança, é o mesmo comando.
+
 ## Confira
 
-- `https://plateia.exemplo.com/api/health` responde `"status":"ok"`.
+- `https://plateia.exemplo.com/api/ready` responde `"status":"ready"`.
 - Crie uma conta, rode `docker compose up -d --build` de novo e veja que ela continua lá.
+- Deixe um evento aberto durante a troca: a tela volta sozinha.
 
 ## E agora?
 
 Você fez páginas, formulário, banco, login, tempo real, permissões, testes e a publicação. Daqui, os caminhos mais pedidos:
 
+- [Ligar o "esqueci a senha"](/docs/guias/contas#mandar-o-e-mail)
 - [Mandar e-mail e agendar tarefas](/docs/guias/segundo-plano)
 - [Receber arquivos](/docs/guias/arquivos)
 - [Acompanhar o site no ar](/docs/guias/monitorar)

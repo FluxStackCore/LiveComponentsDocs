@@ -26,7 +26,7 @@ cd plateia
 bun run dev
 ```
 
-`--db sqlite` guarda contas e sessões num arquivo, `data/app.sqlite`. Não há nada para instalar: o SQLite já vem no Bun.
+`--db sqlite` guarda contas e sessões num arquivo, `data/app.sqlite`. Não há nada para instalar: o SQLite já vem no Bun. Há também [`--db postgres`](/docs/guias/postgres).
 
 Se o terminal perguntar como montar as páginas, escolha **SSR**. Abra `http://localhost:3000`: é o app de exemplo, com contadores, chat e login.
 
@@ -35,13 +35,26 @@ Se o terminal perguntar como montar as páginas, escolha **SSR**. Abra `http://l
 Os exemplos são bons para passear, mas vamos começar do zero. Pare o servidor com `Ctrl+C` e apague-os:
 
 ```bash
-bun exec "cd app/client/src/pages && rm -rf blog ApiTestPage.tsx HomePage.tsx auth.tsx counter.tsx form.tsx ping-pong.tsx room-chat.tsx shared-counter.tsx sobre.tsx"
-bun exec "cd app && rm -rf client/src/live client/src/App.tsx client/src/main.tsx server/live && mkdir server/live"
+bun exec "cd app/client/src/pages && rm -rf blog ApiTestPage.tsx HomePage.tsx api-test.tsx auth.tsx counter.tsx form.tsx ping-pong.tsx room-chat.tsx shared-counter.tsx sobre.tsx"
+bun exec "cd app && rm -rf client/src/live client/src/components/Welcome.tsx client/src/App.tsx client/src/main.tsx server/live && mkdir server/live"
+bun exec "rm tests/blog.test.ts"
 ```
 
 `bun exec` roda comandos simples do mesmo jeito no Windows, no macOS e no Linux.
 
-`App.tsx` e `main.tsx` só servem a quem cria o projeto como SPA. A pasta `pages/entrar`, com o login, fica: vamos usá-la no capítulo 4.
+`App.tsx` e `main.tsx` só servem a quem cria o projeto como SPA. As pastas `pages/entrar` e `pages/conta`, com o login, ficam: vamos usá-las no capítulo 4. Por isso não criamos com `--empty`, que tira as telas de login também.
+
+Depois de entrar, o exemplo leva a pessoa ao blog, que acabou de sair. O TypeScript até acusa: link para página que não existe é erro. Mude os dois destinos:
+
+```ts app/client/src/pages/entrar/actions.ts mudar
+   const result = await login(input.data)
+-  if (result.ok) redirect('/blog')
++  if (result.ok) redirect('/')
+...
+     if (canSendEmails()) after(() => requestEmailVerification(result.user))
+-    redirect('/blog')
++    redirect('/')
+```
 
 Troque a página inicial:
 

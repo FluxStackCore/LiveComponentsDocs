@@ -1,40 +1,42 @@
 ---
 titulo: 3. Banco de dados
-descricao: Criar as tabelas do Plateia e ler os eventos do SQLite.
+descricao: Criar as tabelas do Plateia numa migração e ler os eventos do SQLite.
 ---
 
 O projeto criado com `--db sqlite` já tem as tabelas de contas e sessões. Faltam as nossas.
 
 ## Criar as tabelas
 
-As tabelas ficam em `SCHEMA`, e são criadas quando o servidor liga. Acrescente estas três no começo da lista:
+Cada mudança no banco é uma **migração**: um arquivo `.sql` numerado. Os dois primeiros já vêm, com as contas. O nosso é o terceiro:
 
-```ts app/server/db/index.ts mudar
- const SCHEMA = `
-+  CREATE TABLE IF NOT EXISTS eventos (
-+    id INTEGER PRIMARY KEY,
-+    titulo TEXT NOT NULL,
-+    dono_id INTEGER NOT NULL REFERENCES users (id)
-+  );
-+  CREATE TABLE IF NOT EXISTS perguntas (
-+    id INTEGER PRIMARY KEY,
-+    evento_id INTEGER NOT NULL REFERENCES eventos (id),
-+    autor_id INTEGER NOT NULL REFERENCES users (id),
-+    texto TEXT NOT NULL,
-+    respondida INTEGER NOT NULL DEFAULT 0
-+  );
-+  CREATE TABLE IF NOT EXISTS votos (
-+    pergunta_id INTEGER NOT NULL REFERENCES perguntas (id),
-+    pessoa_id INTEGER NOT NULL REFERENCES users (id),
-+    PRIMARY KEY (pergunta_id, pessoa_id)
-+  );
-   CREATE TABLE IF NOT EXISTS users (
+```sql app/server/db/migrations/0003_plateia.sql
+CREATE TABLE eventos (
+  id INTEGER PRIMARY KEY,
+  titulo TEXT NOT NULL,
+  dono_id INTEGER NOT NULL REFERENCES users (id)
+);
+
+CREATE TABLE perguntas (
+  id INTEGER PRIMARY KEY,
+  evento_id INTEGER NOT NULL REFERENCES eventos (id),
+  autor_id INTEGER NOT NULL REFERENCES users (id),
+  texto TEXT NOT NULL,
+  respondida INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE votos (
+  pergunta_id INTEGER NOT NULL REFERENCES perguntas (id),
+  pessoa_id INTEGER NOT NULL REFERENCES users (id),
+  PRIMARY KEY (pergunta_id, pessoa_id)
+);
 ```
+
+Não há comando para rodar: o servidor aplica sozinho os arquivos que ainda não rodaram. Com o `bun run dev` aberto, salvar já basta.
 
 A chave de `votos` junta pergunta e pessoa: o próprio banco impede votar duas vezes.
 
 > [!ATENCAO]
-> `CREATE TABLE IF NOT EXISTS` não altera uma tabela que já existe. Para mudar colunas depois, veja [Mudar uma tabela](/docs/guias/banco#mudar-uma-tabela).
+> Depois de aplicado, um arquivo não roda de novo. Para mudar colunas depois, crie [outro](/docs/guias/banco#mudar-uma-tabela).
 
 ## Ler do banco
 
@@ -87,5 +89,5 @@ A conta da Ana não tem senha de verdade: ninguém consegue entrar com ela.
 
 ## Confira
 
-- Reinicie o `bun run dev`. A página inicial mostra "Aula de segunda com Ana".
+- Recarregue a página inicial: ela mostra "Aula de segunda com Ana".
 - Pare o servidor e ligue de novo: o evento continua lá.

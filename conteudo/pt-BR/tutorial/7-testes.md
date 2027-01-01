@@ -1,6 +1,6 @@
 ---
 titulo: 7. Testes e build
-descricao: Testar as regras do app e gerar a versão de produção.
+descricao: Testar as regras, o formulário e o tempo real, e gerar a versão de produção.
 ---
 
 ## Testar as regras
@@ -47,11 +47,60 @@ it('não mexe em pergunta de outro evento', async () => {
 })
 ```
 
+O teste passa pelo cache também: se faltasse um `revalidateTag`, a ordem não mudaria e ele falharia.
+
+## Testar o formulário e o tempo real
+
+`runAction` chama uma Server Action como o formulário chamaria. `testLive` liga vários clientes a um servidor na memória. Nenhum dos dois abre navegador:
+
+```ts tests/ao-vivo.test.ts
+import { expect, it } from 'bun:test'
+import { testLive } from '@fluxstack/live-client/testing'
+import { criar } from '@client/src/pages/novo/actions'
+import { SqliteUserProvider } from '@server/db/accounts'
+import { criarEvento } from '@server/eventos'
+import { LivePerguntas } from '@server/live/LivePerguntas'
+import { EventoRoom } from '@server/live/rooms/EventoRoom'
+import { runAction } from '@server/testing'
+
+const novoEvento = (titulo: string) => {
+  const formulario = new FormData()
+  formulario.set('titulo', titulo)
+  return formulario
+}
+
+it('só quem entrou cria um evento', async () => {
+  expect(await runAction(criar, { args: [{}, novoEvento('Aula')] })).toEqual({ redirect: '/entrar' })
+  const user = { name: 'Bia', email: 'bia@teste.com' }
+  const resposta = await runAction(criar, { user, args: [{}, novoEvento('Aula')] })
+  expect(resposta).toMatchObject({ redirect: expect.stringContaining('/eventos/') })
+})
+
+it('a pergunta aparece para os outros, e só o dono a responde', async () => {
+  const contas = new SqliteUserProvider()
+  const dono = (await contas.createUser({ name: 'Caio', email: 'caio@teste.com', password: 'segredo' })).getAuthId()
+  const aluno = (await contas.createUser({ name: 'Duda', email: 'duda@teste.com', password: 'segredo' })).getAuthId()
+  const eventoId = await criarEvento('Aula', dono)
+
+  const live = await testLive({ components: [LivePerguntas], rooms: [EventoRoom] })
+  const entrar = async (id: number) =>
+    (await live.connect({ user: { id: String(id) } })).mount(LivePerguntas, { initialState: { eventoId } })
+  const [telaDoDono, telaDoAluno] = [await entrar(dono), await entrar(aluno)]
+
+  await telaDoAluno.call('perguntar', { texto: 'Cai na prova?' })
+  await telaDoDono.waitFor(({ perguntas }) => perguntas[0]?.texto === 'Cai na prova?')
+
+  const { id } = telaDoDono.state.perguntas[0]!
+  await expect(telaDoAluno.call('responder', { id })).rejects.toThrow('Só quem criou o evento')
+  await telaDoDono.call('responder', { id })
+  await telaDoAluno.waitFor(({ perguntas }) => perguntas[0]?.respondida === true)
+  await live.close()
+})
+```
+
 ```bash
 bun test
 ```
-
-O teste passa pelo cache também: se faltasse um `revalidateTag`, a ordem não mudaria e ele falharia.
 
 ## Gerar a versão de produção
 
@@ -65,26 +114,13 @@ A página inicial lê o banco, então o build usa o `data/app.sqlite` da sua má
 
 ## Rodar como em produção
 
-Em produção o servidor exige dois segredos. Gere cada um com:
-
-```bash sozinho
-bun -e "console.log(crypto.getRandomValues(new Uint8Array(32)).toHex())"
-```
-
-Ponha-os no `.env`, que não vai para o Git:
-
-```env
-JWT_SECRET=o-primeiro
-APP_SESSION_SECRET=o-segundo
-```
-
-E ligue o build:
-
 ```bash
 bun run start
 ```
 
+Ele liga e mostra alguns avisos: o que falta para um site de verdade. Resolvemos todos no próximo capítulo.
+
 ## Confira
 
-- `bun test` passa, com quatro testes.
-- `http://localhost:3000` responde com o build. Sem os segredos, o servidor diz qual falta e não liga.
+- `bun test` passa, com seis testes.
+- `http://localhost:3000` responde com o build.

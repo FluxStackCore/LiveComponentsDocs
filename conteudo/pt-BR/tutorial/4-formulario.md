@@ -3,21 +3,7 @@ titulo: 4. Login e formulário
 descricao: Quem entrou na conta cria um evento, com uma Server Action.
 ---
 
-O login já vem pronto em `/entrar`. Ele usa **Server Actions**: funções do servidor que um formulário chama direto, sem criar rota.
-
-## Voltar para o lugar certo
-
-Depois de entrar, o exemplo leva a pessoa para o blog, que apagamos. Mude os dois destinos:
-
-```ts app/client/src/pages/entrar/actions.ts mudar
-   const result = await login(input.data)
--  if (result.ok) redirect('/blog')
-+  if (result.ok) redirect('/')
-...
-   const result = await register(input.data)
--  if (result.ok) redirect('/blog')
-+  if (result.ok) redirect('/')
-```
+O login já vem pronto em `/entrar`, e os dados de quem entrou ficam em `/conta`. Ele usa **Server Actions**: funções do servidor que um formulário chama direto, sem criar rota.
 
 ## Guardar o evento
 

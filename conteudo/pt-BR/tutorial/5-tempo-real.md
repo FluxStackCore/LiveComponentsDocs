@@ -5,7 +5,7 @@ descricao: Perguntas e votos que aparecem na hora para quem está no evento.
 
 Chegou a parte que dá nome ao app. Uma pergunta enviada precisa aparecer em todas as telas, sem ninguém recarregar.
 
-No FluxStack isso é um **Live Component**: uma classe no servidor com um estado. Quando o estado muda, as telas mudam.
+No FluxStack isso é um **Live Component**: uma classe no servidor com um estado. Quando o estado muda, as telas mudam. Como cada pergunta tem um `id`, só a que mudou viaja.
 
 ## Perguntas no banco
 
@@ -62,27 +62,15 @@ Quem está no evento 1 não deve receber as perguntas do evento 2. Uma **sala** 
 ```ts app/server/live/rooms/EventoRoom.ts
 import { LiveRoom } from '@fluxstack/live'
 
-export class EventoRoom extends LiveRoom<{ pessoas: number }, Record<string, never>, { mudou: null }> {
+export class EventoRoom extends LiveRoom<Record<string, never>, Record<string, never>, { mudou: null }> {
   static roomName = 'evento'
-  static defaultState = { pessoas: 0 }
+  static presence = true // guarda quem está na sala
+  static defaultState = {}
   static defaultMeta = {}
-
-  onJoin() {
-    this.contar(1)
-  }
-
-  onLeave() {
-    this.contar(-1)
-  }
-
-  private contar(quantas: number) {
-    this.setState({ pessoas: this.state.pessoas + quantas })
-    this.emit('mudou', null)
-  }
 }
 ```
 
-A sala conta quem está nela e avisa os outros quando algo muda.
+`mudou` é o aviso que os componentes da sala mandam uns aos outros. `presence` mantém a lista de quem está nela: uma entrada por pessoa, mesmo com várias abas.
 
 ## O componente no servidor
 
@@ -96,7 +84,7 @@ export class LivePerguntas extends LiveComponent<typeof LivePerguntas.defaultSta
   static publicActions = ['perguntar', 'votar'] as const
   static updatableFields = [] as const
   static mountFields = ['eventoId', 'perguntas'] as const
-  static defaultState = { eventoId: 0, pessoas: 0, perguntas: [] as Pergunta[] }
+  static defaultState = { eventoId: 0, perguntas: [] as Pergunta[] }
 
   protected override async onMount() {
     this.sala().on('mudou', () => this.atualizar())
@@ -131,7 +119,7 @@ export class LivePerguntas extends LiveComponent<typeof LivePerguntas.defaultSta
   }
 
   private async atualizar() {
-    this.setState({ pessoas: this.sala().state.pessoas, perguntas: await listarPerguntas(this.state.eventoId) })
+    this.state.perguntas = await listarPerguntas(this.state.eventoId)
   }
 }
 ```
@@ -151,12 +139,14 @@ Vale ler com calma, porque é o coração do app:
 import { useState, type FormEvent } from 'react'
 import { Live } from '@/core/client'
 import { LivePerguntas } from '@server/live/LivePerguntas'
+import type { EventoRoom } from '@server/live/rooms/EventoRoom'
 import type { Pergunta } from '@server/perguntas'
 import { RscLink } from '../framework/RscLink'
 import { useSessionUser } from '../hooks/useSessionUser'
 
 export function Perguntas({ eventoId, perguntas }: { eventoId: number; perguntas: Pergunta[] }) {
   const live = Live.use(LivePerguntas, { initialState: { eventoId, perguntas } })
+  const presentes = live.$room<EventoRoom>(`evento:${eventoId}`).presence
   const pessoa = useSessionUser()
   const [texto, setTexto] = useState('')
   const [erro, setErro] = useState('')
@@ -180,7 +170,7 @@ export function Perguntas({ eventoId, perguntas }: { eventoId: number; perguntas
 
   return (
     <section className="mt-6">
-      <p className="text-gray-400">Pessoas aqui agora: {live.$state.pessoas}</p>
+      <p className="text-gray-400">Pessoas aqui agora: {presentes.length}</p>
       {pessoa ? (
         <form onSubmit={enviar} className="mt-4 flex gap-3">
           <input
@@ -229,7 +219,7 @@ export function Perguntas({ eventoId, perguntas }: { eventoId: number; perguntas
 }
 ```
 
-`Live.use` devolve o estado em `$state` e as ações como funções, com os tipos da classe. `$ready` fica `true` quando a conexão está pronta.
+`Live.use` devolve o estado em `$state` e as ações como funções, com os tipos da classe. `$ready` fica `true` quando dá para chamar as ações. `$room(...).presence` é a lista de quem está na sala, e a tela se atualiza quando ela muda.
 
 ## Juntar na página
 
@@ -259,8 +249,6 @@ export default async function PaginaDoEvento({ params }: PageProps<'eventos/[id]
 `LivePage` abre a conexão. As perguntas já vão escritas no HTML, então a página aparece completa mesmo antes de conectar.
 
 ## Confira
-
-Reinicie o `bun run dev`: classes novas em `app/server/live/` são registradas quando o servidor liga.
 
 - Abra o mesmo evento em dois navegadores, com duas contas. O contador mostra duas pessoas.
 - Mande uma pergunta em um: ela aparece no outro.

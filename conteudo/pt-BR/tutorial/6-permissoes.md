@@ -36,9 +36,9 @@ A regra tem de estar no servidor. Esconder o bot√£o ajuda quem usa o app, mas n√
 +  static publicActions = ['perguntar', 'votar', 'responder'] as const
    static updatableFields = [] as const
    static mountFields = ['eventoId', 'perguntas'] as const
--  static defaultState = { eventoId: 0, pessoas: 0, perguntas: [] as Pergunta[] }
+-  static defaultState = { eventoId: 0, perguntas: [] as Pergunta[] }
 +  static actionRateLimit = { maxCalls: 5, windowMs: 1000 }
-+  static defaultState = { eventoId: 0, pessoas: 0, souDono: false, perguntas: [] as Pergunta[] }
++  static defaultState = { eventoId: 0, souDono: false, perguntas: [] as Pergunta[] }
  
    protected override async onMount() {
 +    this.state.souDono = this.ehDono()
