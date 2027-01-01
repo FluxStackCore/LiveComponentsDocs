@@ -34,7 +34,7 @@ export default function Inicio() {
         <h1>{t('titulo')}</h1>
         <div>
           <p>{t('texto')}</p>
-          <Codigo info="bash" codigo="bunx create-fluxstack meu-app --db sqlite" />
+          <Codigo info="bash" codigo={`bunx create-fluxstack ${t('meuApp')} --db sqlite`} />
           <p className="acoes">
             <RscLink href={href('/docs/comece-aqui')} className="botao">
               {t('comecar')}

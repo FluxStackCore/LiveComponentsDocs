@@ -1,5 +1,4 @@
 import { abrir, escritasEm, vizinhas } from '../../docs/acervo'
-import { lerSecoes } from '../../docs/leitura'
 import { Markdown } from '../../docs/Markdown'
 import { NestaPagina } from '../../docs/NestaPagina'
 import { notFound } from '../../framework/control-flow'
@@ -37,7 +36,7 @@ export default function PaginaDeDocs({ params }: PageProps<'docs/[...rest]'>) {
         <div lang={pagina.traduzida ? undefined : 'pt-BR'}>
           <h1>{pagina.titulo}</h1>
           <p className="descricao">{pagina.descricao}</p>
-          <Markdown texto={pagina.corpo} />
+          <Markdown texto={pagina.corpo} secoes={pagina.secoes} />
         </div>
         <nav className="vizinhas" aria-label={`${t('anterior')} / ${t('proxima')}`}>
           {anterior && (
@@ -52,7 +51,7 @@ export default function PaginaDeDocs({ params }: PageProps<'docs/[...rest]'>) {
           )}
         </nav>
       </article>
-      <NestaPagina titulo={t('nestaPagina')} secoes={lerSecoes(pagina.corpo)} />
+      <NestaPagina titulo={t('nestaPagina')} secoes={pagina.secoes} />
     </>
   )
 }

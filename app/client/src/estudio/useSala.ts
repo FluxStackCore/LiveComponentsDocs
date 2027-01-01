@@ -9,6 +9,7 @@ import {
   DADOS,
   type Dados,
   type Faixa,
+  LIMITES,
   type Mudanca,
   type Musica,
   mudarMusica,
@@ -18,13 +19,14 @@ import {
 } from '@shared/estudio/musica'
 import type { Novidade } from '@shared/estudio/novidade'
 import { isLiveError } from '@fluxstack/live-client'
+import { createT } from '../framework/translate'
 import { liveErrorOf } from '../lib/live-errors'
+import type { Textos } from './pecas'
 import { useAtual } from './useAtual'
 import { aceitar, emPartes, esquecer, faltou, mostrar, receber, recomecar, type Vista, vistaVazia } from './vista'
 
 const CODIGO = /^([a-z0-9]{12}|aberta)$/
 const novoCodigo = () => crypto.randomUUID().replaceAll('-', '').slice(0, 12)
-const NAO_COUBE = 'Não coube: a música chegou ao limite do estúdio.'
 const PARADO: Transporte = { tocando: false, inicio: 0, de: 0 }
 const PASSAROS = [
   'Sabiá',
@@ -115,7 +117,16 @@ const insistir = <T>(pedir: () => Promise<T>): Promise<T> =>
     return pedir()
   })
 
-export function useSala() {
+const RECUSAS = ['FORA', 'CODIGO', 'CHEIA', 'NOTAS', 'VAZIA', 'FAIXAS', 'CALMA'] as const
+
+/** O servidor escreve as recusas dele em português; a tela as mostra no idioma dela, pelo código. */
+function frase(erro: unknown, textos: Textos): string {
+  const recusa = RECUSAS.find((codigo) => isLiveError(erro, codigo))
+  if (!recusa) return liveErrorOf(erro, textos.lang)
+  return createT(textos)(`erro_${recusa}`, { faixas: LIMITES.faixas })
+}
+
+export function useSala(textos: Textos) {
   const live = Live.use(LiveEstudio, { persistState: false })
   const vivo = useAtual(live)
   const { codigo, estudio } = live.$state
@@ -124,12 +135,15 @@ export function useSala() {
   const [cheia, setCheia] = useState(false)
   const [quem, setQuem] = useState<Quem>({ nome: '', cor: 1 })
 
-  const tentar = useCallback(<T>(acao: Promise<T>): Promise<T | undefined> => {
-    return acao.catch((erro: unknown) => {
-      setAviso(liveErrorOf(erro))
-      return undefined
-    })
-  }, [])
+  const tentar = useCallback(
+    <T>(acao: Promise<T>): Promise<T | undefined> => {
+      return acao.catch((erro: unknown) => {
+        setAviso(frase(erro, textos))
+        return undefined
+      })
+    },
+    [textos],
+  )
 
   useEffect(() => {
     if (!aviso) return
@@ -205,7 +219,7 @@ export function useSala() {
         largar()
         if (minha !== entrada.current) return
         setCheia(true)
-        setAviso(liveErrorOf(erro))
+        setAviso(frase(erro, textos))
         return
       }
       parar.current()
@@ -224,7 +238,7 @@ export function useSala() {
       const copia = lerCopia(alvo)
       if (copia) void vivo.current.abrir({ musica: copia, seIntacta: true }).catch(() => {})
     },
-    [ver, ouvir, buscar, contar],
+    [ver, ouvir, buscar, contar, textos],
   )
 
   // Ao abrir, e também depois de uma queda: o componente volta do zero, sem sala.
@@ -292,7 +306,7 @@ export function useSala() {
       const respostas = await Promise.allSettled(enviar())
       const recusada = respostas.find((resposta) => resposta.status === 'rejected')
       if (recusada) {
-        setAviso(liveErrorOf(recusada.reason))
+        setAviso(frase(recusada.reason, textos))
         if (respostas.some(({ status }) => status === 'fulfilled')) await Promise.allSettled(voltar())
       }
       if (minha !== entrada.current) return !recusada
@@ -315,7 +329,7 @@ export function useSala() {
   const aplicar = useCallback(
     (mudanca: Mudanca, passos: RefObject<Passo[]>): boolean => {
       const feita = mudarMusica(vista.current.mostrada, mudanca)
-      if (!feita) setAviso(NAO_COUBE)
+      if (!feita) setAviso(createT(textos)('erro_NOTAS'))
       if (!feita || Object.keys(feita.volta).length === 0) return false
       const passo = { volta: feita.volta }
       passos.current = [...passos.current, passo].slice(-80)

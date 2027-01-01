@@ -4,7 +4,7 @@ import { LiveRelogio } from '@server/live/LiveRelogio'
 import { createT } from '../framework/translate'
 import type { TextsOf } from '../messages'
 
-const FUSOS = { 'America/Sao_Paulo': 'São Paulo', 'America/New_York': 'New York', 'Europe/Lisbon': 'Lisboa', 'Asia/Tokyo': 'Tokyo' }
+const FUSOS = { 'America/Sao_Paulo': 'São Paulo', 'America/New_York': 'New York', 'Europe/Lisbon': '', 'Asia/Tokyo': 'Tokyo' }
 
 export function Relogio({ textos }: { textos: TextsOf<'demos'> }) {
   const t = createT(textos)
@@ -21,7 +21,7 @@ export function Relogio({ textos }: { textos: TextsOf<'demos'> }) {
         <select value={fuso} disabled={!relogio.$ready} onChange={({ target }) => void relogio.mudarFuso(target.value)}>
           {Object.entries(FUSOS).map(([valor, nome]) => (
             <option key={valor} value={valor}>
-              {nome}
+              {nome || t('lisboa')}
             </option>
           ))}
         </select>

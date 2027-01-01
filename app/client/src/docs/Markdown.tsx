@@ -10,13 +10,13 @@ import { RscLink } from '../framework/RscLink'
 import { getT, href } from '../messages'
 import { Codigo } from './Codigo'
 import { Demo } from './Demo'
-import { criarIds } from './leitura'
+import type { Secao } from './leitura'
 
 const AVISO = /^\[!(NOTA|ATENCAO)\]\s*/
 const DEMO = /^\[demo:([a-z]+)\]$/
 
-export function Markdown({ texto }: { texto: string }) {
-  const novoId = criarIds()
+export function Markdown({ texto, secoes }: { texto: string; secoes: Secao[] }) {
+  let lidas = 0
   const t = getT('docs')
 
   const todos = (tokens: Token[] | undefined): ReactNode =>
@@ -28,8 +28,8 @@ export function Markdown({ texto }: { texto: string }) {
       case 'html':
         return null
       case 'heading': {
-        const { depth, tokens, text } = token as Tokens.Heading
-        const id = novoId(text)
+        const { depth, tokens } = token as Tokens.Heading
+        const id = secoes[lidas++]?.id
         const Titulo = depth === 2 ? 'h2' : 'h3'
         return (
           <Titulo id={id}>

@@ -120,7 +120,7 @@ export class LiveEstudio extends LiveComponent<typeof LiveEstudio.defaultState> 
   /** Notas, blocos, padrões e seções: a mudança entra inteira, ou nada dela entra. Devolve a versão em que ela está. */
   editar(mudanca: Mudanca): number {
     const v = this.sala.editar(mudanca)
-    if (v === null) throw new LiveError('CHEIA', 'Não coube: a música chegou ao limite do estúdio.')
+    if (v === null) throw new LiveError('NOTAS', 'Não coube: a música chegou ao limite do estúdio.')
     return v
   }
 
@@ -143,7 +143,7 @@ export class LiveEstudio extends LiveComponent<typeof LiveEstudio.defaultState> 
   }
 
   private trocou(v: ReturnType<EstudioRoom['abrir']>): number {
-    if (v === 'cheia') throw new LiveError('CHEIA', 'Esta música tem notas demais para o estúdio.')
+    if (v === 'cheia') throw new LiveError('NOTAS', 'Esta música tem notas demais para o estúdio.')
     if (v === 'cedo') throw new LiveError('CALMA', 'Espere um instante para trocar a música de novo.')
     return v
   }
