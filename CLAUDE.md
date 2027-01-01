@@ -9,7 +9,7 @@ Projeto criado com FluxStack 1.27. Modo de renderização: RSC/SSR (`RSC_ENABLED
 - **Backend:** Elysia (HTTP + WebSocket), Swagger em `/swagger`
 - **Frontend:** React 19 + Vite + Tailwind CSS 4; RSC via `@vitejs/plugin-rsc`
 - **Type safety:** Eden Treaty (tipos do server inferidos no client)
-- **Realtime:** Live Components (`@fluxstack/live ^0.13.0`) — SSE, HTTP ou WebSocket
+- **Realtime:** Live Components (`@fluxstack/live ^0.14.0`) — SSE, HTTP ou WebSocket
 
 ## Comandos
 ```bash

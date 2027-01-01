@@ -32,7 +32,7 @@ async function rodar(comando: string[], cwd: string): Promise<string> {
 const PACOTES: Record<string, string[]> = {
   'guias/outros-servidores': [
     ...['@fluxstack/live-express', '@fluxstack/live-fastify', 'express', 'ws', 'fastify', '@fastify/websocket'],
-    ...['@types/express', '@types/ws'],
+    ...['@fluxstack/live-redis', 'ioredis', '@types/express', '@types/ws'],
   ],
 }
 const ARQUIVOS: Record<string, [de: string, para: string]> = {

@@ -11,7 +11,7 @@ Todo framework tem limites. Estes são os nossos na versão 1.27.0.
 
 - **Salas não atravessam servidores.** Duas pessoas em réplicas diferentes não se veem.
 - **Com [Postgres](/docs/guias/postgres), vários servidores dividem contas, sessões e tarefas.** O tempo real e o cache na memória continuam sendo de cada um.
-- **O pacote do Redis (`@fluxstack/live-redis`) é experimental.** Ele divide componentes `singleton` e a lista de quem está na sala, mas não as mensagens nem o estado das salas, e não foi testado em produção. Não conte com ele.
+- **Com o Redis, só fora de um projeto FluxStack completo.** O pacote `@fluxstack/live-redis` já divide salas e componentes `singleton` entre servidores, mas as opções dele só existem quando você [monta o `LiveServer`](/docs/guias/outros-servidores#varios-servidores). É experimental, e ninguém o usa em produção ainda.
 - **Um deploy derruba as conexões por alguns segundos.** O navegador volta sozinho, mas o que só estava na memória se perde. Veja [Trocar de versão](/docs/guias/trocar-de-versao).
 
 Um processo aguenta muita coisa, e dá para crescer trocando por uma máquina maior. Se você já sabe que vai precisar de várias, escolha outra ferramenta para o tempo real.

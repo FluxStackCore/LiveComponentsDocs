@@ -34,6 +34,22 @@ O passo a passo está em [Atualizar o FluxStack](/docs/guias/atualizar#da-1-26-p
 - **Erro de import mostra a linha certa**, a do `import` que pede o que não existe.
 - **Todo `.env.*` fica fora do Git** em projeto novo, menos o `.env.example`.
 
+## Tempo real
+
+Os pacotes do tempo real vão para a 0.14, e você recebe isto sem mudar nada:
+
+- **Duas pessoas no mesmo campo de uma sala** terminam vendo o mesmo valor. Antes, quem gravou por último podia ficar com o do outro na tela.
+- **Menos mensagens.** Uma ação que muda várias vezes um componente `singleton` manda um aviso só a cada pessoa, e uma lista igual à que o navegador já tem não viaja de novo.
+- **O que o servidor recusa numa sala volta ao que era**, com o motivo em `$error`.
+
+Para quem usa [só o tempo real](/docs/guias/outros-servidores), com Express ou Fastify:
+
+- **Salas em vários servidores**, com um Redis. É experimental. [Como ligar](/docs/guias/outros-servidores#varios-servidores).
+- **Express:** com `app.use(live(app))`, as rotas respondem dali, e não mais do fim do app. Ponha CORS, sessão e as suas conferências antes dessa linha.
+- **Fastify:** CORS e cookies valem nas rotas do tempo real, e `app.close()` termina com gente conectada.
+
+O que pede atenção ao atualizar está no [histórico do Live](https://github.com/FluxStackCore/fluxstack-live/blob/main/CHANGELOG.md), em inglês.
+
 ## O que saiu
 
 Os dois estavam avisados na 1.26:
