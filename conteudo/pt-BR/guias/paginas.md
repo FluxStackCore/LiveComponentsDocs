@@ -183,7 +183,7 @@ export default function Painel() {
 
 ## Links
 
-`RscLink` troca de página sem recarregar, e busca a próxima quando o mouse para nele. Use `prefetch={false}` se só abrir o endereço já faz algo, como `/sair`.
+`RscLink` troca de página sem recarregar, e busca a próxima antes do clique: quando o link aparece na tela, se o servidor já tem a página pronta, ou quando o mouse para nele. Em desenvolvimento, só com o mouse. Use `prefetch={false}` se só abrir o endereço já faz algo, como `/sair`.
 
 O link da página que está na tela já sai com `aria-current="page"`: dá para marcar o item do menu só com CSS.
 
