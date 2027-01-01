@@ -3,7 +3,14 @@
 /** Tiques por tempo: cabe semicolcheia (12), fusa (6) e tercina de colcheia (16) sem quebrar. */
 export const TEMPO = 48
 export const COMPASSO = TEMPO * 4
-export const LIMITES = { faixas: 12, notas: 3000, compassos: 32, porVez: 600, nome: 28 } as const
+export const LIMITES = {
+  ...{ faixas: 24, notas: 8000, compassos: 160, padroes: 200, blocos: 800, secoes: 24 },
+  /** O maior padrão, em compassos. */
+  padrao: 32,
+  /** Notas num envio. */
+  porVez: 600,
+  nome: 28,
+} as const
 export const BPM = { min: 50, max: 200 } as const
 
 export const SONS = [
@@ -79,10 +86,42 @@ export interface Faixa {
   eco: number
 }
 
-/** Uma nota. Os nomes são de uma letra porque são milhares delas viajando: faixa, início, duração, nota e volume. */
+/**
+ * Um desenho de notas de uma faixa. Ele aparece na música pelos blocos: mudar uma nota aqui muda todas as repetições.
+ * Padrão sem nenhum bloco some, com as notas dele.
+ */
+export interface Padrao {
+  id: string
+  /** A faixa. */
+  f: string
+  nome: string
+  /** Tamanho, em compassos. */
+  c: number
+}
+
+/** Um pedaço da linha do tempo que toca um padrão. Maior que ele, repete; menor, corta. Tudo em compassos. */
+export interface Bloco {
+  id: string
+  /** O padrão. */
+  p: string
+  /** Onde começa na música. */
+  em: number
+  c: number
+  /** De que compasso do padrão ele parte: é o que sobra ao dividir um bloco em dois. */
+  de: number
+}
+
+/** Introdução, verso, refrão. Vai até a próxima seção, ou até o fim da música. */
+export interface Secao {
+  id: string
+  nome: string
+  em: number
+}
+
+/** Uma nota. Os nomes são de uma letra porque são milhares delas viajando: padrão, início dentro dele, duração, nota e volume. */
 export interface Nota {
   id: string
-  f: string
+  p: string
   i: number
   d: number
   n: number
@@ -101,6 +140,9 @@ export interface Dados {
 
 export interface Musica extends Dados {
   faixas: Faixa[]
+  padroes: Padrao[]
+  blocos: Bloco[]
+  secoes: Secao[]
   notas: Nota[]
 }
 
@@ -160,17 +202,44 @@ export function limparFaixa(valor: unknown, atual: Faixa): Faixa {
   }
 }
 
-/** A nota dentro da música, ou `null` se ela não cabe: faixa que não existe, ou começo depois do fim. */
-export function limparNota(valor: unknown, faixas: ReadonlySet<string>, compassos: number): Nota | null {
-  const { id, f, i, d, n, v } = objeto(valor)
-  if (typeof id !== 'string' || !ID.test(id) || typeof f !== 'string' || !faixas.has(f)) return null
-  const fim = compassos * COMPASSO
+const idCerto = (id: unknown): id is string => typeof id === 'string' && ID.test(id)
+type Por<T> = ReadonlyMap<string, T>
+
+/** `null` se não cabe: faixa que não existe. */
+export function limparPadrao(valor: unknown, faixas: Por<unknown>): Padrao | null {
+  const { id, f, nome, c } = objeto(valor)
+  if (!idCerto(id) || typeof f !== 'string' || !faixas.has(f)) return null
+  return { id, f, nome: limparNome(nome), c: inteiro(c, 1, LIMITES.padrao, 1) }
+}
+export function limparBloco(valor: unknown, padroes: Por<Padrao>, compassos: number): Bloco | null {
+  const { id, p, em, c, de } = objeto(valor)
+  const padrao = typeof p === 'string' ? padroes.get(p) : undefined
+  const inicio = inteiro(em, -1, compassos, -1)
+  if (!idCerto(id) || !padrao || inicio < 0 || inicio >= compassos) return null
+  return {
+    ...{ id, p: padrao.id, em: inicio },
+    c: inteiro(c, 1, compassos - inicio, Math.min(padrao.c, compassos - inicio)),
+    de: inteiro(de, 0, padrao.c - 1, 0),
+  }
+}
+export function limparSecao(valor: unknown, compassos: number): Secao | null {
+  const { id, nome, em } = objeto(valor)
+  const inicio = inteiro(em, -1, compassos, -1)
+  return idCerto(id) && inicio >= 0 && inicio < compassos ? { id, nome: limparNome(nome), em: inicio } : null
+}
+/** A nota dentro do padrão dela, ou `null` se ela não cabe. */
+export function limparNota(valor: unknown, padroes: Por<Padrao>): Nota | null {
+  const { id, p, i, d, n, v } = objeto(valor)
+  const padrao = typeof p === 'string' ? padroes.get(p) : undefined
+  if (!idCerto(id) || !padrao) return null
+  const fim = padrao.c * COMPASSO
   const inicio = inteiro(i, -1, fim, -1)
   if (inicio < 0 || inicio >= fim) return null
-  return { id, f, i: inicio, d: inteiro(d, 1, fim - inicio, 12), n: inteiro(n, 0, 127, 60), v: inteiro(v, 1, 127, 100) }
+  const dura = inteiro(d, 1, fim - inicio, Math.min(12, fim - inicio))
+  return { id, p: padrao.id, i: inicio, d: dura, n: inteiro(n, 0, 127, 60), v: inteiro(v, 1, 127, 100) }
 }
 
-/** Uma música inteira vinda de fora: arquivo aberto, cópia do navegador ou exemplo. */
+/** Uma música inteira vinda de fora: arquivo aberto, cópia do navegador ou exemplo. Lê também o formato sem blocos. */
 export function limparMusica(valor: unknown): Musica {
   const cru = objeto(valor)
   const dados = limparDados(cru, DADOS)
@@ -178,18 +247,151 @@ export function limparMusica(valor: unknown): Musica {
   const faixas: Faixa[] = []
   for (const item of Array.isArray(cru.faixas) ? cru.faixas : []) {
     const { id, som } = objeto(item)
-    if (typeof id !== 'string' || !ID.test(id) || ids.has(id) || faixas.length >= LIMITES.faixas) continue
+    if (!idCerto(id) || ids.has(id) || faixas.length >= LIMITES.faixas) continue
     if (!SONS.some((conhecido) => conhecido.id === som)) continue
     ids.add(id)
     faixas.push(limparFaixa(item, criarFaixa('piano', id, (faixas.length % 8) + 1)))
   }
-  const notas = new Map<string, Nota>()
-  for (const item of Array.isArray(cru.notas) ? cru.notas : []) {
-    if (notas.size >= LIMITES.notas) break
-    const nota = limparNota(item, ids, dados.compassos)
-    if (nota) notas.set(nota.id, nota)
+  const vazia: Musica = { ...dados, faixas, padroes: [], blocos: [], secoes: [], notas: [] }
+  const lista = (nome: string, limite: number): unknown[] => {
+    const itens = cru[nome]
+    return Array.isArray(itens) ? itens.slice(0, limite) : []
   }
-  return { ...dados, faixas, notas: [...notas.values()] }
+  const partes = Array.isArray(cru.padroes)
+    ? {
+        padroes: { por: lista('padroes', LIMITES.padroes) },
+        blocos: { por: lista('blocos', LIMITES.blocos) },
+        secoes: { por: lista('secoes', LIMITES.secoes) },
+        notas: { por: lista('notas', LIMITES.notas) },
+      }
+    : semBlocos(faixas, lista('notas', LIMITES.notas), dados.compassos)
+  return mudarMusica(vazia, partes as Mudanca)?.musica ?? vazia
+}
+
+/** O formato antigo: a nota dizia a faixa, e não o padrão. Cada faixa vira um bloco do tamanho da música. */
+function semBlocos(faixas: readonly Faixa[], notas: readonly unknown[], compassos: number) {
+  const tamanho = Math.min(compassos, LIMITES.padrao)
+  return {
+    padroes: { por: faixas.map(({ id }) => ({ id, f: id, nome: '', c: tamanho })) },
+    blocos: { por: faixas.map(({ id }) => ({ id, p: id, em: 0, c: tamanho, de: 0 })) },
+    notas: { por: notas.map((nota) => ({ ...objeto(nota), p: objeto(nota).f })) },
+  }
+}
+
+// ─── Mudar ───────────────────────────────────────────────────────────────────
+
+export interface Troca<T> {
+  /** Entra, ou toma o lugar do que tem o mesmo `id`. */
+  por?: readonly T[]
+  tirar?: readonly string[]
+}
+/** Uma mudança na música, inteira ou nada. O servidor e a tela a aplicam com a mesma função. */
+export interface Mudanca {
+  compassos?: number
+  padroes?: Troca<Padrao>
+  blocos?: Troca<Bloco>
+  secoes?: Troca<Secao>
+  notas?: Troca<Nota>
+}
+export const LISTAS = ['padroes', 'blocos', 'secoes', 'notas'] as const
+
+/** Limpa cada item, e tira o que ficou sem dono. O item que não mudou continua sendo o mesmo objeto. */
+function trocar<T extends { id: string }>(
+  antes: readonly T[],
+  troca: unknown,
+  limpar: (valor: unknown) => T | null,
+): T[] {
+  const { por, tirar } = objeto(troca)
+  const todos = new Map(antes.map((item) => [item.id, item]))
+  for (const id of Array.isArray(tirar) ? tirar : []) todos.delete(id)
+  for (const valor of Array.isArray(por) ? por : []) {
+    const item = limpar(valor)
+    if (item) todos.set(item.id, item)
+  }
+  const ficam = [...todos.values()].flatMap((item) => {
+    const limpo = limpar(item)
+    if (!limpo) return []
+    return [(Object.keys(limpo) as (keyof T)[]).every((campo) => limpo[campo] === item[campo]) ? item : limpo]
+  })
+  return ficam.length === antes.length && ficam.every((item, ordem) => item === antes[ordem]) ? (antes as T[]) : ficam
+}
+
+function diferenca<T extends { id: string }>(de: readonly T[], para: readonly T[]): Troca<T> | undefined {
+  if (de === para) return undefined
+  const antes = new Map(de.map((item) => [item.id, item]))
+  const depois = new Set(para.map(({ id }) => id))
+  const por = para.filter((item) => antes.get(item.id) !== item)
+  const tirar = de.flatMap(({ id }) => (depois.has(id) ? [] : [id]))
+  return por.length + tirar.length > 0 ? { por, tirar } : undefined
+}
+
+/**
+ * A música depois da mudança e a mudança que a desfaz, ou `null` se passa de algum limite. Encurtar a música ou um padrão
+ * corta o que sobra; tirar um padrão tira os blocos e as notas dele; padrão que fica sem bloco some.
+ */
+export function mudarMusica<M extends Musica>(musica: M, mudanca: Mudanca): { musica: M; volta: Mudanca } | null {
+  const cru = objeto(mudanca)
+  const compassos = inteiro(cru.compassos, 1, LIMITES.compassos, musica.compassos)
+  const faixas = new Map(musica.faixas.map((faixa) => [faixa.id, faixa]))
+  const todos = trocar(musica.padroes, cru.padroes, (valor) => limparPadrao(valor, faixas))
+  const porId = new Map(todos.map((padrao) => [padrao.id, padrao]))
+  const blocos = trocar(musica.blocos, cru.blocos, (valor) => limparBloco(valor, porId, compassos))
+  const usados = new Set(blocos.map(({ p }) => p))
+  const padroes = todos.every(({ id }) => usados.has(id)) ? todos : todos.filter(({ id }) => usados.has(id))
+  const vivos = new Map(padroes.map((padrao) => [padrao.id, padrao]))
+  const secoes = trocar(musica.secoes, cru.secoes, (valor) => limparSecao(valor, compassos))
+  const notas = trocar(musica.notas, cru.notas, (valor) => limparNota(valor, vivos))
+  const nova = { ...musica, compassos, padroes, blocos, secoes, notas }
+  if (LISTAS.some((lista) => nova[lista].length > LIMITES[lista])) return null
+  const volta: Mudanca = {}
+  if (compassos !== musica.compassos) volta.compassos = musica.compassos
+  const voltam = {
+    padroes: diferenca(nova.padroes, musica.padroes),
+    blocos: diferenca(nova.blocos, musica.blocos),
+    secoes: diferenca(nova.secoes, musica.secoes),
+    notas: diferenca(nova.notas, musica.notas),
+  }
+  for (const lista of LISTAS) if (voltam[lista]) Object.assign(volta, { [lista]: voltam[lista] })
+  return { musica: nova, volta }
+}
+
+// ─── Dos blocos para o que se ouve ───────────────────────────────────────────
+
+/** Uma nota no lugar em que ela soa. `f` é a faixa, `i` é contado do começo da música, e `nota` é o id dela no padrão. */
+export interface Tocada {
+  f: string
+  nota: string
+  i: number
+  d: number
+  n: number
+  v: number
+}
+
+/** Prepara a música para perguntar, muitas vezes por segundo, o que começa a soar num trecho. */
+export function partitura({ padroes, blocos, notas, compassos }: Musica) {
+  const porId = new Map(padroes.map((padrao) => [padrao.id, padrao]))
+  const noCompasso = Map.groupBy(notas, ({ p, i }) => `${p}:${Math.floor(i / COMPASSO)}`)
+  /** As notas que começam em `[de, ate)`, em tiques, na ordem em que soam. */
+  const entre = (de: number, ate: number): Tocada[] => {
+    const saem: Tocada[] = []
+    for (const { p, em, c, de: partida } of blocos) {
+      const padrao = porId.get(p)
+      if (!padrao) continue
+      const acaba = Math.min(em + c, compassos)
+      const primeiro = Math.max(em, Math.floor(de / COMPASSO))
+      const ultimo = Math.min(acaba, Math.ceil(ate / COMPASSO))
+      for (let compasso = primeiro; compasso < ultimo; compasso++) {
+        const dele = (partida + compasso - em) % padrao.c
+        for (const { id, i, d, n, v } of noCompasso.get(`${p}:${dele}`) ?? []) {
+          const onde = i + (compasso - dele) * COMPASSO
+          if (onde < de || onde >= ate) continue
+          saem.push({ f: padrao.f, nota: id, i: onde, d: Math.min(d, acaba * COMPASSO - onde), n, v })
+        }
+      }
+    }
+    return saem.sort((a, b) => a.i - b.i)
+  }
+  return { entre, todas: () => entre(0, compassos * COMPASSO) }
 }
 
 // ─── Tempo ───────────────────────────────────────────────────────────────────
