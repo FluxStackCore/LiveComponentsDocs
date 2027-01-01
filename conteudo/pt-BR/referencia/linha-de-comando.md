@@ -44,6 +44,7 @@ bun run make:live Placar --type=counter
 bun run cli generate route pedido
 bun run cli generate component Cartao
 bun run cli generate component SobreNos --template page
+bun run cli generate controller pagamento --dry-run
 ```
 
 | Comando | O que cria |
@@ -51,11 +52,11 @@ bun run cli generate component SobreNos --template page
 | `make:live Nome` | Live Component: a classe e a tela. `--type` é `basic`, `counter`, `form` ou `chat`. Até a 1.25, chamava-se `make:component` |
 | `cli generate route nome` | Uma rota em `app/server/routes/`. Falta registrar com `.use()` |
 | `cli generate component Nome` | Um componente React comum. Com `--template page`, uma página |
-| `cli generate controller nome` | Um arquivo para as regras |
-| `cli generate service nome` | Um serviço |
+| `cli generate controller nome` | As regras, em quatro arquivos: controller, serviço, repositório e schema |
+| `cli generate service nome` | O mesmo, sem o controller: serviço, repositório e schema |
 | `cli make:plugin nome` | Um plugin em `plugins/` |
 
-`--dry-run` mostra sem gravar, e `--force` escreve por cima.
+`--force` escreve por cima, em todos. `--dry-run` mostra os arquivos sem gravar, e só existe no `cli generate`.
 
 ## Contas e banco
 
