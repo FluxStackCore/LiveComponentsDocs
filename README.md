@@ -6,7 +6,7 @@ O site da documentação do [FluxStack](https://github.com/FluxStackCore/FluxSta
 bun install
 bun run dev        # http://localhost:3000
 bun run build      # confere os tipos, o conteúdo e gera as páginas
-bun run start      # roda o build (precisa dos segredos no .env)
+bun run start      # roda o build
 bun test           # confere o conteúdo
 ```
 
@@ -41,43 +41,53 @@ Todo código mostrado é testado. Por isso cada bloco diz de que arquivo é:
 
 | Bloco | Uso |
 | --- | --- |
-| ` ```tsx app/client/src/pages/ola.tsx ` | Arquivo inteiro |
+| ` ```tsx app/client/src/pages/ola.tsx ` | Arquivo inteiro. Vale para `ts`, `tsx`, `css`, `json`, `sql`, `yaml` e `dockerfile` |
 | ` ```ts app/server/index.ts mudar ` | Só o que muda, com `+` e `-`. Uma linha `...` separa trechos |
 | ` ```bash ` | Comando do passo a passo |
 | ` ```bash sozinho ` | Comando que o teste não roda |
 
-Este programa escreve os blocos de uma página num projeto de verdade, na ordem. Depois é rodar os tipos, os testes e abrir:
+Este comando cria projetos com o `create-fluxstack` do npm, na versão em que o site está, escreve neles os blocos de cada página, roda os comandos, os testes e o build. O build confere também os tipos e os links:
 
 ```bash
-bunx create-fluxstack /tmp/plateia --db sqlite
+bun scripts/testar-tudo.ts /tmp/provas                       # todas as páginas
+bun scripts/testar-tudo.ts /tmp/provas guias/banco           # só uma
+```
+
+Os projetos ficam na pasta, para abrir e olhar. Para escrever os blocos num projeto seu, sem conferir nada:
+
+```bash
 bun scripts/testar-exemplos.ts /tmp/plateia tutorial/1-projeto --comandos
 ```
 
 ## Publicar
 
-É um processo só, sem banco. O build deixa em `dist/` tudo o que a imagem precisa, com `Dockerfile` e `docker-compose.yml`.
-
-`.env` de produção, **antes** do build:
-
-```env
-JWT_SECRET=            # bun -e "console.log(crypto.getRandomValues(new Uint8Array(32)).toHex())"
-APP_SESSION_SECRET=    # outro
-LIVE_STATE_SECRET=     # outro
-APP_URL=https://fluxstack.marcosbrendon.com
-TRUST_PROXY=true
-```
+É um processo só, sem banco, com o `Dockerfile` da raiz:
 
 ```bash
-bun run build
-docker build -t fluxstack-docs dist
-docker run -d --name fluxstack-docs --restart unless-stopped --env-file dist/.env -p 127.0.0.1:3000:3000 fluxstack-docs
+docker build -t fluxstack-docs --build-arg APP_URL=https://fluxstack.marcosbrendon.com .
+docker run -d --name fluxstack-docs --restart unless-stopped \
+  --env-file .env.production.local -p 127.0.0.1:3000:3000 fluxstack-docs
 ```
 
-`dist/.env` não entra na imagem. No Caddy, com o endereço antigo levando ao novo (o navegador mantém o `#`, e o site leva cada âncora antiga à página certa):
+`.env.production.local`, que fica fora do Git e da imagem. Gere cada chave uma vez (`openssl rand -base64 32`) e não mude mais: são elas que mantêm as telas abertas entre um deploy e outro.
+
+```env
+APP_URL=https://fluxstack.marcosbrendon.com
+TRUST_PROXY=true
+LIVE_STATE_SECRET=
+RSC_ACTIONS_KEY=
+```
+
+Não há dado para guardar em volume: os envios da demonstração são apagados em dez minutos. A plataforma pergunta em `/api/ready` se o site pode receber visitas.
+
+No Caddy, com o endereço antigo levando ao novo (o navegador mantém o `#`, e o site leva cada âncora antiga à página certa). As linhas `lb_try` fazem a troca de versão não perder pedidos:
 
 ```text
 fluxstack.marcosbrendon.com {
-	reverse_proxy fluxstack-docs:3000
+	reverse_proxy fluxstack-docs:3000 {
+		lb_try_duration 30s
+		lb_try_interval 100ms
+	}
 }
 
 live-docs.marcosbrendon.com {

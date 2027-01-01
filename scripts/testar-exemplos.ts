@@ -16,8 +16,11 @@ const [pasta = '', ...paginas] = process.argv.slice(2).filter((parte) => !parte.
 if (!pasta || paginas.length === 0) throw new Error('uso: testar-exemplos.ts <projeto> <página>...')
 const projeto = resolve(pasta)
 
-const COM_ARQUIVO = ['ts', 'tsx', 'css', 'json']
+const COM_ARQUIVO = ['ts', 'tsx', 'css', 'json', 'sql']
 const FICA_NO_AR = /^(cd |bun run (dev|start)|bunx create-fluxstack)/
+
+/** Rodando por `bun test` ou pelo build do site, estas variáveis seriam as dele, e não as do projeto. */
+const { NODE_ENV: _deste, ...AMBIENTE } = process.env
 
 const ler = (arquivo: string) => readFileSync(join(projeto, arquivo), 'utf8').replaceAll('\r\n', '\n')
 
@@ -51,7 +54,7 @@ for (const pagina of paginas) {
         const roda = opcoes.includes('--comandos') && !marcas.includes('sozinho') && !FICA_NO_AR.test(comando)
         if (opcoes.includes('--listar') || roda) console.log(`  $ ${comando}`)
         if (!roda) continue
-        const { exitCode, stdout, stderr } = Bun.spawnSync(['bash', '-c', comando], { cwd: projeto })
+        const { exitCode, stdout, stderr } = Bun.spawnSync(['bash', '-c', comando], { cwd: projeto, env: AMBIENTE })
         if (exitCode !== 0) throw new Error(`${pagina}: "${comando}" saiu com ${exitCode}\n${stdout}\n${stderr}`)
       }
       continue
@@ -67,7 +70,8 @@ for (const pagina of paginas) {
       if (COM_ARQUIVO.includes(lang)) throw new Error(`${onde}: falta o caminho do arquivo\n${codigo}`)
       continue
     }
-    if (!COM_ARQUIVO.includes(lang)) continue
+    // dockerfile e yaml com caminho também são arquivos do projeto
+    if (!COM_ARQUIVO.includes(lang) && !['dockerfile', 'yaml'].includes(lang)) continue
     const destino = join(projeto, arquivo)
     if (marcas.includes('mudar')) {
       if (!existsSync(destino)) throw new Error(`${onde}: o arquivo não existe no projeto`)

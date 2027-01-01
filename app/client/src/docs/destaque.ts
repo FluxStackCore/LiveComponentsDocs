@@ -7,6 +7,8 @@ import docker from 'shiki/langs/docker.mjs'
 import ini from 'shiki/langs/ini.mjs'
 import json from 'shiki/langs/json.mjs'
 import nginx from 'shiki/langs/nginx.mjs'
+import sql from 'shiki/langs/sql.mjs'
+import toml from 'shiki/langs/toml.mjs'
 import tsx from 'shiki/langs/tsx.mjs'
 import yaml from 'shiki/langs/yaml.mjs'
 
@@ -14,7 +16,7 @@ const tema = createCssVariablesTheme({ name: 'fluxstack', variablePrefix: '--cod
 
 const shiki = createHighlighterCoreSync({
   themes: [tema],
-  langs: [bash, css, docker, ini, json, nginx, tsx, yaml],
+  langs: [bash, css, docker, ini, json, nginx, sql, toml, tsx, yaml],
   engine: createJavaScriptRegexEngine(),
 })
 
