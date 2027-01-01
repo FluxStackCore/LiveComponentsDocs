@@ -103,6 +103,8 @@ export default defineConfig({
     sourcemap: clientConfig.build.sourceMaps,
     minify: clientConfig.build.minify,
     assetsDir: clientConfig.build.assetsDir,
+    // Fonte e som vão sempre num arquivo. Dentro do CSS, a fonte atrasa até as páginas que não a usam; embutido, o som é recusado pela CSP.
+    assetsInlineLimit: (arquivo) => (/\.(woff2|mp3)$/.test(arquivo) ? false : undefined),
     cssCodeSplit: clientConfig.build.cssCodeSplit,
     chunkSizeWarningLimit: clientConfig.build.chunkSizeWarningLimit,
     emptyOutDir: clientConfig.build.emptyOutDir,

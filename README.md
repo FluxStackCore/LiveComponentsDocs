@@ -76,9 +76,13 @@ docker run -d --name fluxstack-docs --restart unless-stopped \
 ```env
 APP_URL=https://fluxstack.marcosbrendon.com
 TRUST_PROXY=true
+SECURITY_CSP=padrao
+SECURITY_HSTS_MAX_AGE=31536000
 LIVE_STATE_SECRET=
 RSC_ACTIONS_KEY=
 ```
+
+`SECURITY_CSP=padrao` só deixa o navegador usar o que vem do próprio site. Se um dia o site usar algo de fora (fonte, estatística, vídeo), ele é recusado até entrar na política.
 
 Não há dado para guardar em volume: os envios da demonstração são apagados em dez minutos. A plataforma pergunta em `/api/ready` se o site pode receber visitas.
 
