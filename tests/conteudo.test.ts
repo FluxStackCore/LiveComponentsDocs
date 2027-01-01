@@ -46,7 +46,7 @@ it('os endereços do site anterior levam a páginas que existem', () => {
 it('todo bloco de código diz de que arquivo é, para poder ser testado', () => {
   const soltos = [...paginas, ...traducoes].flatMap(({ slug, corpo }) =>
     lerBlocos(corpo).flatMap(({ lang, arquivo }) =>
-      ['ts', 'tsx', 'css', 'json'].includes(lang) && !arquivo ? [slug] : [],
+      ['ts', 'tsx', 'css', 'json', 'sql'].includes(lang) && !arquivo ? [slug] : [],
     ),
   )
   expect(soltos).toEqual([])
@@ -66,5 +66,6 @@ it('o código da demonstração que a página mostra é o que está rodando', ()
 it('a busca acha sem acento e abre na seção certa', () => {
   const [primeiro] = buscar(criarIndice(paginas), 'sessao')
   expect(primeiro).toMatchObject({ slug: 'guias/login', id: 'sessao' })
+  expect(buscar(criarIndice(paginas), 'esqueci a senha')[0]).toMatchObject({ slug: 'guias/contas' })
   expect(buscar(criarIndice(paginas), 'xyzzy')).toEqual([])
 })

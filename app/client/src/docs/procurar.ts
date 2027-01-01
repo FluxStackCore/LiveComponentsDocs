@@ -40,16 +40,19 @@ function resumir(texto: string, termo: string): string {
   return `${inicio > 0 ? '… ' : ''}${texto.slice(inicio, inicio + 130).trim()}${texto.length > inicio + 130 ? ' …' : ''}`
 }
 
-/** Todas as palavras têm de aparecer. Título vale mais que texto. */
+/** Todas as palavras têm de aparecer. Título vale mais que texto, e a abertura da página mais que o meio dela. */
 export function buscar(indice: Trecho[], pergunta: string, limite = 12): Resultado[] {
-  const termos = semAcento(pergunta).split(/\s+/).filter(Boolean)
+  const todos = semAcento(pergunta).split(/\s+/).filter(Boolean)
+  // "a", "de" e "o" aparecem em toda página: só contam se não há mais nada.
+  const longos = todos.filter((termo) => termo.length > 2)
+  const termos = longos.length > 0 ? longos : todos
   if (termos.length === 0) return []
   const achados = indice.flatMap((trecho) => {
     const [pagina, secao, texto] = [semAcento(trecho.pagina), semAcento(trecho.secao), semAcento(trecho.texto)]
     let pontos = 0
     for (const termo of termos) {
       const nota =
-        (secao.includes(termo) ? 6 : 0) + (pagina.includes(termo) ? (trecho.secao ? 2 : 10) : 0) + (texto.includes(termo) ? 1 : 0)
+        (secao.includes(termo) ? 6 : 0) + (pagina.includes(termo) ? (trecho.secao ? 2 : 10) : 0) + (texto.includes(termo) ? (trecho.secao ? 1 : 3) : 0)
       if (nota === 0) return []
       pontos += nota
     }
