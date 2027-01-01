@@ -2,7 +2,7 @@
 
 Este é o site da documentação. O texto fica em `conteudo/`, e como mudá-lo está no `README.md`: leia antes de mexer. Todo código mostrado é testado com `scripts/testar-exemplos.ts`, e `bun test` confere links, menu e demonstrações. O site não tem contas: as rotas e as telas de login do modelo ficaram de fora.
 
-Projeto criado com FluxStack v1.26.0. Modo de renderização: RSC/SSR (`RSC_ENABLED=true`, padrão) — páginas são React Server Components.
+Projeto criado com FluxStack 1.27. Modo de renderização: RSC/SSR (`RSC_ENABLED=true`, padrão) — páginas são React Server Components.
 
 ## Stack
 - **Runtime:** Bun (>= 1.2)
@@ -30,7 +30,7 @@ bun run make:live Nome # cria um Live Component: classe no servidor e tela
 | Cabeçalho, rodapé, atributos do `<html>` | `app/client/src/pages/_layout.tsx` (`export const document`) e `components/SiteHeader.tsx`; não edite `framework/` para isso |
 | Telas especiais por pasta | `_layout.tsx`, `_loading.tsx`, `_error.tsx` (client), `_not-found.tsx`; `notFound()`/`redirect()` em `framework/control-flow` |
 | Título e SEO da página | `export const metadata: Metadata = { title, description, canonical, openGraph, robots }`, ou função dos params; tipo em `framework/routes`. O que é do site todo (`title: { template: '%s | Site', default }`, `openGraph`, `icons`, `manifest`, `themeColor`) vai na `metadata` de `pages/_layout.tsx`. `/sitemap.xml` e `/robots.txt` são automáticos; defina `APP_URL` |
-| Site em vários idiomas | `app/client/src/messages/index.ts` com `createI18n` de `framework/i18n`: `/sobre` e `/en/sobre`, `getT('grupo')('chave')`, links com `href('/sobre')`; tela client recebe `t.texts` por prop e usa `createT`. Exemplo no topo de `framework/i18n.tsx` |
+| Site em vários idiomas | `app/client/src/messages/index.ts` com `createI18n` de `framework/i18n`: `/sobre` e `/en/sobre`, `getT('grupo')('chave')`, links com `href('/sobre')`; tela client recebe `t.texts` por prop e usa `createT`. Exemplo no topo de `@core/client/framework/i18n.tsx` |
 | Página para quem está logado | `export const cache = false` e `currentUser()`/`pageRequest()` de `@server/page`; sem a linha, a página é igual para todos e `currentUser()` lança |
 | Parte de cada pessoa numa página guardada | `const Cart = personal('cart', async (props) => ...)` de `framework/personal`, usada como `<Cart fallback={<a href="/carrinho">Carrinho</a>} />`: só ali dentro `currentUser()` e `pageRequest()` funcionam; a página continua igual para todos e em cache. Props só de dados simples; o `fallback` é o que aparece sem JavaScript |
 | Cache de página | `export const cache = { tags: ['posts'] }` (ou `{ revalidate: 60 }`): a cópia serve a todos, inclusive a quem está logado; ao gravar o dado, `await revalidateTag('posts')` de `@server/cache`. Um Live Component ouve a mesma tag com `onRevalidate`. Exemplo em `pages/blog/` |
@@ -39,7 +39,7 @@ bun run make:live Nome # cria um Live Component: classe no servidor e tela
 | Server Actions | arquivo `actions.ts` com `'use server'` ao lado da página; exemplos em `pages/blog/` e `pages/entrar/` |
 | Links e endereço | `RscLink` (`replace`, `scroll={false}`) de `framework/RscLink`; em tela client, `usePathname()`, `useParams()`, `useSearchParams()`, `useNavigating()` e `useLinkStatus()` de `framework/address`, `navigate()` de `framework/navigation`. Link para página que não existe é erro de tipo; o que só se conhece ao rodar: `endereco as Href`, de `@core/utils/href` |
 | Redirecionar, levar ao login, cabeçalhos | `app/server/proxy.ts` com `defineProxy` de `@core/server/proxy`, e `.use(proxy)` em `app/server/index.ts`. Não é a permissão: ela se confere na página, na Server Action, na rota e no Live Component |
-| Infra de RSC (entries, rotas, navegação) | `app/client/src/framework/` |
+| Infra de RSC (entries, rotas, navegação) | `@core/client/framework/`, do framework; `app/client/src/framework/` só aponta para lá, menos `LivePage.tsx` e `LiveShell.tsx`, que são seus |
 | Componentes client de Live | `app/client/src/live/` (`'use client'`, usam `Live.use()`) |
 | Live Components (server) | `app/server/live/` — salas tipadas em `app/server/live/rooms/` |
 | Rotas REST (Elysia) | `app/server/routes/`; entrada do server em `app/server/index.ts` |
@@ -50,8 +50,9 @@ bun run make:live Nome # cria um Live Component: classe no servidor e tela
 | Auth (Guard + Provider) | `app/server/auth/` |
 | "Esqueci a senha" e confirmar e-mail | `app/server/auth/mail.ts`: escreva o `mailer` e defina `APP_URL`; em dev o link sai no terminal. Funções em `@server/auth/action`: `requestPasswordReset`, `resetPassword`, `requestEmailVerification`, `verifyEmail`, `changeOwnPassword`, `checkPassword`. Cadastro fechado: `AUTH_REGISTRATION=closed`; exemplo em `pages/entrar/` |
 | Contas e sessões | na memória, somem ao reiniciar; para guardar, `initAuth({ provider, sessionStore })` em `app/server/index.ts` |
-| Configuração declarativa | `config/` (+ `config/system/`) lida do `.env` |
-| Framework (não edite) | `core/` |
+| Configuração do framework | muda pelo `.env` (variáveis no `.env.example`); os campos e os padrões vêm no pacote (`node_modules/fluxstack/config/system/`), e os arquivos de `config/system/` só apontam para lá. Leia com `import { serverConfig } from '@config'` |
+| Configuração do projeto | `config/<nome>.config.ts` com `defineConfig` de `@core/config/define`, exportada em `config/index.ts`. Os textos de `/swagger` ficam em `config/system/swagger.config.ts` |
+| Framework | pacote `fluxstack`, em `node_modules/fluxstack/`: leia à vontade, não edite (a próxima instalação desfaz). `@core/...` aponta para lá. Para mudar o que ele faz: plugin, opção (`.env`, `initAuth()`, `.with()` dos plugins), `_layout.tsx`/`_error.tsx`; em último caso, `bun patch fluxstack`, que guarda a mudança em `patches/` e vale só para a versão em que foi feita |
 | Plugins locais | `plugins/` — registre com `framework.use()` em `app/server/index.ts` (não há auto-discovery) |
 
 `App.tsx`/`main.tsx` (React Router) só valem no modo SPA; com RSC ligado as rotas vêm de `pages/`.
@@ -104,7 +105,7 @@ export class Counter extends LiveComponent<{ count: number }> {
 - Teste sem navegador: `testLive({ components: [Counter] })`, de `@fluxstack/live-client/testing`, liga um servidor de verdade na memória (`live.connect()`, `client.mount(Counter)`, `await counter.call('increment')`).
 
 ## Transporte do Live
-- `VITE_LIVE_TRANSPORT` (client), definido em `app/client/src/framework/liveTransport.ts`:
+- `VITE_LIVE_TRANSPORT` (client), lido em `@core/client/framework/liveTransport.ts`:
   - `sse` (padrão): SSE, e cai para HTTP puro se não conectar. Serve para a maioria dos apps.
   - `websocket`: latência mínima (jogos, cursor ao vivo, muitas actions/s); cai para SSE e depois HTTP.
   - `http`: só long-polling + POST.
@@ -117,12 +118,14 @@ export class Counter extends LiveComponent<{ count: number }> {
 - CSRF (double-submit) via `@fluxstack/plugin-csrf-protection`. Atrás de um proxy seu, com HTTPS, use `TRUST_PROXY=true`.
 
 ## Atualizar o FluxStack
-O framework está copiado aqui, e atualizar é um merge. Com tudo commitado:
+- **Correção** (só muda o terceiro número): `bun update fluxstack`. Nenhum arquivo do projeto muda, além do `package.json` e do `bun.lock`.
+- **Versão nova** (muda o segundo número): ela pode mudar também o modelo (`app/`, `config/`, `vite.config.ts`), e quem junta isso ao seu código é o `upgrade`. Com tudo commitado:
 ```bash
 bun run cli upgrade --dry-run    # mostra o que mudaria; não escreve nada
 bun run cli upgrade              # atualiza num branch novo e roda tipos, testes e build
 ```
-- Conflito: resolva, `git add` e rode o `--continue` que ele mostra (pelo `bunx`: com `core/` em conflito, a CLI do projeto não abre).
+- `"fluxstack": { "template" }` no `package.json` é a versão desse modelo: não mude à mão. Se ela e a do pacote não combinam, `dev` e `build` param e dizem o comando.
+- Conflito: resolva, `git add` e rode o `--continue` que ele mostra.
 - O `.env` não muda: leia as variáveis novas e as mudanças que pedem atenção, que ele lista.
 - `dev` e `build` avisam, uma vez por dia, de falha de segurança conhecida nas dependências. Só nome e versão do que veio do npm público saem da máquina; `SECURITY_CHECK=false` desliga.
 

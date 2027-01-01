@@ -12,8 +12,8 @@
       "!**/*.svg",
       "!**/*.yml",
       "!types",
+      "!.fluxstack",
       "!app/server/live/auto-generated-components.ts",
-      "!core/utils/version.ts",
       "!app/client/src/components/ui"
     ],
     "ignoreUnknown": true
@@ -127,16 +127,6 @@
         "rules": {
           "correctness": {
             "noUnusedImports": "off"
-          }
-        }
-      }
-    },
-    {
-      "includes": ["core/server/**"],
-      "linter": {
-        "rules": {
-          "correctness": {
-            "useHookAtTopLevel": "off"
           }
         }
       }

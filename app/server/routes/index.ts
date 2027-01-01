@@ -1,6 +1,5 @@
 import { Elysia, status, t } from 'elysia'
 import { monitoringRoutes } from './monitoring.routes'
-import { pluginClientHooks } from '@core/server/plugin-client-hooks'
 import { ready } from '@server/ready'
 import { FLUXSTACK_VERSION } from '@core/utils/version'
 import { appConfig } from '@config'
@@ -76,18 +75,5 @@ export const apiRoutes = new Elysia({ prefix: '/api' })
       },
     },
   )
-  // Plugin client hooks endpoint
-  .get('/__plugins/client-hooks', () => pluginClientHooks.getSignedResponse(), {
-    response: t.Object({
-      hooks: t.Record(t.String(), t.Array(t.String()), { description: 'Códigos por ponto de execução' }),
-      signature: t.String({ description: 'Hash de `hooks`, para conferir a integridade' }),
-    }),
-    detail: {
-      tags: ['Plugins'],
-      summary: 'Códigos dos plugins para o navegador',
-      description:
-        'JavaScript que os plugins do servidor registram para rodar na página, como o que envia o token CSRF.',
-    },
-  })
   // O site não tem contas: as rotas de login do modelo (auth.routes.ts) ficam de fora.
   .use(monitoringRoutes)

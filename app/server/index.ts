@@ -5,7 +5,7 @@
  * - full-stack: Backend + Vite + LiveComponents (padrão)
  * - backend-only: Backend + LiveComponents (sem Vite)
  *
- * Frontend-only roda direto do core (core/client/standalone-entry.ts)
+ * Frontend-only roda direto do framework (@core/client/standalone-entry)
  *
  * Docs (backend, plugins, páginas): https://github.com/FluxStackCore/FluxStack/tree/main/specs
  */
@@ -17,6 +17,7 @@ import { swaggerPlugin } from '@core/plugins/built-in/swagger'
 import { liveComponentsPlugin, registerAuthProvider } from '@core/server/live'
 import { appInstance } from '@server/app'
 import { appConfig } from '@config'
+import { swaggerIntro, swaggerSecuritySchemes, swaggerTags } from '@config/system/swagger.config'
 import { cacheManager } from '@server/cache'
 
 // External plugins — registered explicitly via .use() so the bundler
@@ -59,7 +60,8 @@ initAuth()
 // https://github.com/FluxStackCore/FluxStack/blob/main/LLMD/resources/request-rules.md
 
 const framework = new FluxStackFramework()
-  .use(swaggerPlugin)
+  // Os textos de /swagger (introdução e grupos das rotas) são do projeto: config/system/swagger.config.ts
+  .use(swaggerPlugin.with({ intro: swaggerIntro, tags: swaggerTags, securitySchemes: swaggerSecuritySchemes }))
   .use(liveComponentsPlugin)
   .use(csrfProtectionPlugin)
   // /api/static/* (pasta public/) e /api/uploads/* (arquivos enviados pelo LiveUpload)

@@ -18,10 +18,11 @@
 
     // Path mapping (alias support)
     "paths": {
+      "@/core/*": ["./node_modules/fluxstack/*"],
       "@/*": ["./*"],
       "@server/*": ["./app/server/*"],
       "@client/*": ["./app/client/*"],
-      "@core/*": ["./core/*"],
+      "@core/*": ["./node_modules/fluxstack/*"],
       "@config": ["./config/index.ts"],
       "@config/*": ["./config/*"],
       "@app/*": ["./app/*"],
@@ -38,7 +39,7 @@
     "noUnusedLocals": false,
     "noUnusedParameters": false
   },
-  // `**/*` não entra em pasta que começa com ponto. A .fluxstack é gerada (core/build/route-types.ts).
+  // `**/*` não entra em pasta que começa com ponto. A .fluxstack é gerada (node_modules/fluxstack/build/route-types.ts).
   "include": ["**/*", ".fluxstack/*.d.ts"],
   "exclude": [
     "**/*.test.ts",
