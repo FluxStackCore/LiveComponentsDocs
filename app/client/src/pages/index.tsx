@@ -1,10 +1,9 @@
 import { FLUXSTACK_VERSION } from '@core/utils/version'
 import { Codigo } from '../docs/Codigo'
 import { EnderecoAntigo } from '../docs/EnderecoAntigo'
-import { LivePage } from '../framework/LivePage'
 import type { Metadata } from '../framework/routes'
 import { RscLink } from '../framework/RscLink'
-import { Quadro } from '../live/Quadro'
+import { QuadroQuandoPerto } from '../live/QuadroQuandoPerto'
 import { getT, href } from '../messages'
 // O código mostrado é o arquivo que está rodando, e não uma cópia.
 import noServidor from '../../../server/live/LiveQuadro.ts?raw'
@@ -55,9 +54,7 @@ export default function Inicio() {
           <h2>{t('quadroTitulo')}</h2>
           <p>{t('quadroTexto')}</p>
         </div>
-        <LivePage>
-          <Quadro textos={getT('quadro').texts} endereco={href('/quadro')} />
-        </LivePage>
+        <QuadroQuandoPerto textos={getT('quadro').texts} endereco={href('/quadro')} />
       </section>
 
       <section className="palco">

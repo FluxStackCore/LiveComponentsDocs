@@ -117,7 +117,7 @@ export default {
     viagem: 'The last stroke went to the server and reached the other screen in {ms} ms.',
     celular: 'Use your phone as a third screen.',
     celularTexto: 'Point its camera at the code. Nobody else sees this board.',
-    abrir: 'Or open another window',
+    abrir: 'Open this board in another window',
     tituloJanela: 'Board',
     dicaJanela: 'What you draw here shows up on the other screens.',
   },

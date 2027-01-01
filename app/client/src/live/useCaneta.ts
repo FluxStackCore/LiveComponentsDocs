@@ -75,7 +75,7 @@ export function useCaneta(live: Quadro, exemplo?: number[] | undefined) {
       } else if (i === 0) comecar(x, y)
       else seguir(x, y)
       i += 2
-    }, 30)
+    }, 16)
     return () => clearInterval(relogio)
   }, [codigo])
 

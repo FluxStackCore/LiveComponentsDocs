@@ -10,8 +10,8 @@ import { Tela } from './Tela'
 const CHAVE = 'quadro'
 
 /** Um coração, desenhado de uma vez só. */
-const CORACAO = Array.from({ length: 41 }, (_, k) => {
-  const a = (k / 40) * 2 * Math.PI
+const CORACAO = Array.from({ length: 81 }, (_, k) => {
+  const a = (k / 80) * 2 * Math.PI
   const y = 13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a)
   return [50 + 16 * Math.sin(a) ** 3 * 1.5, 35 - y * 1.5].map((v) => Math.round(v * 10) / 10)
 }).flat()
@@ -92,7 +92,9 @@ function Convite({ codigo, endereco, textos }: { codigo: string; endereco: strin
         </svg>
       </a>
       <p>
-        <strong>{t('celular')}</strong> {t('celularTexto')}{' '}
+        <span>
+          <strong>{t('celular')}</strong> {t('celularTexto')}
+        </span>
         <a href={qr?.url} target="_blank" rel="noopener">
           {t('abrir')}
         </a>

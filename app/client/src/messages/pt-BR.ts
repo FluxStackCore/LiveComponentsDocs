@@ -110,7 +110,7 @@ export default {
     viagem: 'O último traço foi ao servidor e chegou à outra tela em {ms} ms.',
     celular: 'Use o seu celular como terceira tela.',
     celularTexto: 'Aponte a câmera para o código. Ninguém mais vê este quadro.',
-    abrir: 'Ou abra em outra janela',
+    abrir: 'Abrir este quadro em outra janela',
     tituloJanela: 'Quadro',
     dicaJanela: 'O que você desenhar aqui aparece nas outras telas.',
   },

@@ -685,6 +685,10 @@ button:disabled {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: clamp(0.6rem, 2vw, 1.5rem);
 }
+/* A altura do quadro antes de ele chegar: a página não pula. */
+.quadro-vazio {
+  aspect-ratio: 8 / 5;
+}
 .tela {
   --caneta: var(--cor-1);
   border: 2px solid var(--caneta);
@@ -718,7 +722,7 @@ button:disabled {
 .tela polyline {
   fill: none;
   stroke: var(--cor-1);
-  stroke-width: 1.6;
+  stroke-width: 1.3;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
@@ -1014,7 +1018,8 @@ button:disabled {
   }
 }
 @media (max-width: 40rem) {
-  .quadro-convite > a {
+  .quadro-convite > a,
+  .quadro-convite span {
     display: none; /* já está no celular */
   }
   .tela figcaption {
